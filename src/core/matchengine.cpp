@@ -188,27 +188,96 @@ int MatchEngine::scoreFor(int cellCount, int level) {
     return cellCount * 10 * comboMultiplier(level);
 }
 
+int MatchEngine::specialForShape(const MatchGroup& group) {
+    switch (group.shape) {
+        case MatchGroup::kLine3:
+            return kSpecialNone;                        // 普通三连不生成
+        case MatchGroup::kLine4:
+            return group.horizontal ? kSpecialRowBlast  // 横四 -> 清整行
+                                    : kSpecialColBlast; // 竖四 -> 清整列
+        case MatchGroup::kLine5:
+        case MatchGroup::kL:
+        case MatchGroup::kT:
+        case MatchGroup::kCross:
+            return kSpecialBomb;                        // 五连 / L / T / 十字 -> 炸弹
+    }
+    return kSpecialNone;
+}
+
+std::set<Pos> MatchEngine::expandSpecials(const Board& board, std::set<Pos> cells) const {
+    std::vector<Pos> queue(cells.begin(), cells.end());
+    std::set<Pos> visited;
+
+    while (!queue.empty()) {
+        const Pos p = queue.back();
+        queue.pop_back();
+        if (!visited.insert(p).second) continue;
+
+        const int special = board.specialAt(p);
+        if (special == kSpecialNone) continue;
+
+        std::vector<Pos> affected;
+        if (special == kSpecialRowBlast) {
+            for (int c = 0; c < board.cols(); ++c) affected.push_back(Pos(p.row, c));
+        } else if (special == kSpecialColBlast) {
+            for (int r = 0; r < board.rows(); ++r) affected.push_back(Pos(r, p.col));
+        } else if (special == kSpecialBomb) {
+            for (int dr = -1; dr <= 1; ++dr) {
+                for (int dc = -1; dc <= 1; ++dc) {
+                    const Pos q(p.row + dr, p.col + dc);
+                    if (board.inBounds(q)) affected.push_back(q);
+                }
+            }
+        }
+
+        // 新波及的格子里如果还有特殊宝石，继续入队（连锁触发）
+        for (std::size_t i = 0; i < affected.size(); ++i) {
+            if (cells.insert(affected[i]).second) queue.push_back(affected[i]);
+        }
+    }
+    return cells;
+}
+
 int MatchEngine::resolveCascade(Board& board, int maxLevel, const StepCallback& onStep) const {
     int total = 0;
 
     for (int level = 1; level <= maxLevel; ++level) {
-        const std::vector<Pos> hits = findMatches(board);
-        if (hits.empty()) break;
+        const std::vector<MatchGroup> groups = findMatchGroups(board);
+        if (groups.empty()) break;
 
-        const int gained = scoreFor(static_cast<int>(hits.size()), level);
+        // 1) 待消除格 = 所有组的格子；要变成特殊宝石的那一格先保下来
+        std::set<Pos> cells;
+        for (const MatchGroup& g : groups)
+            for (const Pos& p : g.cells) cells.insert(p);
+
+        std::vector<std::pair<Pos, int>> spawns;
+        for (const MatchGroup& g : groups) {
+            const int special = specialForShape(g);
+            if (special != kSpecialNone) spawns.push_back(std::make_pair(g.anchor, special));
+        }
+        for (std::size_t i = 0; i < spawns.size(); ++i) cells.erase(spawns[i].first);
+
+        // 2) 被消除的特殊宝石扩大影响范围
+        cells = expandSpecials(board, cells);
+
+        const int gained = scoreFor(static_cast<int>(cells.size()), level);
         total += gained;
 
         if (onStep) {
             CascadeEvent ev;
             ev.phase = CascadeEvent::kClear;
-            ev.cells = hits;
+            ev.cells.assign(cells.begin(), cells.end());
             ev.level = level;
             ev.gained = gained;
             ev.total = total;
             onStep(ev);
         }
 
-        for (const Pos& p : hits) board.set(p, kEmpty);
+        for (const Pos& p : cells) board.set(p, kEmpty);
+
+        // 3) 新生成的特殊宝石落在 anchor 上
+        for (std::size_t i = 0; i < spawns.size(); ++i)
+            board.setSpecial(spawns[i].first, spawns[i].second);
 
         // 下落：把每颗宝石的 from -> to 一起交给界面，动画才有数据可播
         const std::vector<FallMove> moves = board.collapse();
