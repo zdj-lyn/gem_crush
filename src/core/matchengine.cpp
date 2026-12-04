@@ -196,10 +196,11 @@ int MatchEngine::specialForShape(const MatchGroup& group) {
             return group.horizontal ? kSpecialRowBlast  // 横四 -> 清整行
                                     : kSpecialColBlast; // 竖四 -> 清整列
         case MatchGroup::kLine5:
+            return kSpecialRainbow;                     // 五连 -> 彩虹（最强一档）
         case MatchGroup::kL:
         case MatchGroup::kT:
         case MatchGroup::kCross:
-            return kSpecialBomb;                        // 五连 / L / T / 十字 -> 炸弹
+            return kSpecialBomb;                        // L / T / 十字 -> 炸弹
     }
     return kSpecialNone;
 }
@@ -221,6 +222,12 @@ std::set<Pos> MatchEngine::expandSpecials(const Board& board, std::set<Pos> cell
             for (int c = 0; c < board.cols(); ++c) affected.push_back(Pos(p.row, c));
         } else if (special == kSpecialColBlast) {
             for (int r = 0; r < board.rows(); ++r) affected.push_back(Pos(r, p.col));
+        } else if (special == kSpecialRainbow) {
+            // 消除场上所有同色宝石（颜色取彩虹宝石本身）
+            const int color = board.at(p);
+            for (int r = 0; r < board.rows(); ++r)
+                for (int c = 0; c < board.cols(); ++c)
+                    if (board.at(Pos(r, c)) == color) affected.push_back(Pos(r, c));
         } else if (special == kSpecialBomb) {
             for (int dr = -1; dr <= 1; ++dr) {
                 for (int dc = -1; dc <= 1; ++dc) {
