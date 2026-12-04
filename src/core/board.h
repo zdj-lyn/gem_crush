@@ -33,10 +33,16 @@ public:
     bool hasEmpty() const;
     int  emptyCount() const;
 
-    // ---- 生成 ----
+    // ---- 生成与重排 ----
     void refillAll();     // 全部重填（调试用）
     // 生成"无初始三连且至少存在一步可行解"的棋盘
     static Board generate(int rows, int cols, int gemTypes, unsigned seed);
+
+    // 是否还存在至少一步可行交换（死局检测）
+    bool hasLegalMove() const;
+    // 无解重排：整盘重铺，直到"无初始三连"且"至少一步可行解"
+    // 返回是否成功。来源：组员B 的 GameWidget::newBoard / hasPossibleMove 思路
+    bool reshuffle();
 
     // ---- 撤销（栈）----
     void pushUndo();
@@ -57,6 +63,8 @@ public:
 private:
     bool hasAnyMatch() const;
     bool hasAnyLegalMove() const;
+    // 逐格填色，保证不出现"填进去就三连"
+    void fillWithoutRuns();
 
     int rows_;
     int cols_;
