@@ -30,6 +30,13 @@ struct Pos {
     }
 };
 
+// 一次下落：宝石从 from 掉到 to（同一列，to.row > from.row）。
+// 供界面播放下落动画用，算法层不关心怎么画。
+struct FallMove {
+    Pos from;
+    Pos to;
+};
+
 // 四邻接判定（不含对角）
 inline bool areAdjacent(const Pos& a, const Pos& b) {
     const int dr = a.row - b.row;

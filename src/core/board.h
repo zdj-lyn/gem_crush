@@ -28,7 +28,7 @@ public:
     void swapGems(const Pos& a, const Pos& b);           // 纯交换，不做合法性判断
 
     // ---- 掉落与补充 ----
-    int  collapse();      // 按列自底向上压缩，返回发生移动的宝石数
+    std::vector<FallMove> collapse();  // 按列自底向上压缩，返回每一颗宝石的下落轨迹
     void refillEmpty();   // 空位在顶部补新宝石
     bool hasEmpty() const;
     int  emptyCount() const;

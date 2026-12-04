@@ -71,8 +71,8 @@ void Board::swapGems(const Pos& a, const Pos& b) {
     std::swap(grid_[a.row][a.col], grid_[b.row][b.col]);
 }
 
-int Board::collapse() {
-    int moved = 0;
+std::vector<FallMove> Board::collapse() {
+    std::vector<FallMove> moves;
     for (int c = 0; c < cols_; ++c) {
         int write = rows_ - 1;
         for (int r = rows_ - 1; r >= 0; --r) {
@@ -80,13 +80,13 @@ int Board::collapse() {
                 if (write != r) {
                     grid_[write][c] = grid_[r][c];
                     grid_[r][c] = kEmpty;
-                    ++moved;
+                    moves.push_back(FallMove{Pos(r, c), Pos(write, c)});
                 }
                 --write;
             }
         }
     }
-    return moved;
+    return moves;
 }
 
 void Board::refillEmpty() {

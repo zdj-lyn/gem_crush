@@ -20,11 +20,12 @@ struct MatchGroup {
 
 struct CascadeEvent {
     enum Phase { kClear, kFall, kRefill, kFinished };
-    Phase phase;
-    std::vector<Pos> cells;  // kClear 时有效
-    int level;               // 第几层级联，从 1 开始
-    int gained;              // 本轮得分（kClear 时有效）
-    int total;               // 累计得分（kFinished 时有效）
+    Phase phase = kFinished;
+    std::vector<Pos> cells;      // kClear 时有效：被消除的格子
+    std::vector<FallMove> moves; // kFall 时有效：每颗宝石的下落轨迹，供动画使用
+    int level = 0;               // 第几层级联，从 1 开始
+    int gained = 0;              // 本轮得分（kClear 时有效）
+    int total = 0;               // 累计得分（kFinished 时有效）
 };
 
 using StepCallback = std::function<void(const CascadeEvent&)>;

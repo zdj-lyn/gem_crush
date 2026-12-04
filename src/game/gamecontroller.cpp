@@ -115,15 +115,26 @@ bool GameController::trySwap(const gc::Pos& a, const gc::Pos& b) {
     const int gained = engine_.resolveCascade(
         board_, gc::MatchEngine::kDefaultMaxLevel,
         [this](const gc::CascadeEvent& ev) {
-            if (ev.phase != gc::CascadeEvent::kClear) return;
-            QVector<QPoint> cells;
-            cells.reserve(static_cast<int>(ev.cells.size()));
-            for (const gc::Pos& p : ev.cells) cells.append(QPoint(p.col, p.row));
-            emit clearFlash(cells);
-            emit statusMessage(QStringLiteral("第 %1 层级联：消除 %2 格，+%3 分")
-                                   .arg(ev.level)
-                                   .arg(cells.size())
-                                   .arg(ev.gained));
+            if (ev.phase == gc::CascadeEvent::kClear) {
+                QVector<QPoint> cells;
+                cells.reserve(static_cast<int>(ev.cells.size()));
+                for (const gc::Pos& p : ev.cells) cells.append(QPoint(p.col, p.row));
+                emit clearFlash(cells);
+                emit statusMessage(QStringLiteral("第 %1 层级联：消除 %2 格，+%3 分")
+                                       .arg(ev.level)
+                                       .arg(cells.size())
+                                       .arg(ev.gained));
+            } else if (ev.phase == gc::CascadeEvent::kFall) {
+                QVector<QPoint> from;
+                QVector<QPoint> to;
+                from.reserve(static_cast<int>(ev.moves.size()));
+                to.reserve(static_cast<int>(ev.moves.size()));
+                for (const gc::FallMove& m : ev.moves) {
+                    from.append(QPoint(m.from.col, m.from.row));
+                    to.append(QPoint(m.to.col, m.to.row));
+                }
+                emit fallMoves(from, to);
+            }
         });
 
     busy_ = false;
