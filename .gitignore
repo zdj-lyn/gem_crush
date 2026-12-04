@@ -1,0 +1,28 @@
+# 构建产物
+build/
+build-*/
+cmake-build-*/
+debug/
+release/
+*.o
+*.obj
+*.exe
+*.dll
+Makefile
+CMakeCache.txt
+CMakeFiles/
+
+# IDE
+.vscode/
+.idea/
+*.pro.user
+*.pro.user.*
+*.autosave
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 本地调试存档，不入库
+save.json
+*.local.json

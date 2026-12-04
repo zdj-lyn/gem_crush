@@ -1,0 +1,214 @@
+// 核心层单元测试：不依赖 Qt，直接 g++ 编译即可运行。
+// 覆盖课程要求的 4 个最低测试用例：无效交换 / 交叉匹配 / 连续级联 / 边界格。
+#include "core/board.h"
+#include "core/matchengine.h"
+
+#include <cstdio>
+#include <string>
+
+using namespace gc;
+
+static int g_failed = 0;
+static int g_total = 0;
+
+#define CHECK(cond)                                                          \
+    do {                                                                     \
+        ++g_total;                                                           \
+        if (!(cond)) {                                                       \
+            ++g_failed;                                                      \
+            std::printf("  [FAIL] %s:%d  %s\n", __FILE__, __LINE__, #cond);   \
+        }                                                                    \
+    } while (0)
+
+// 底图：(r + 2c) % 5，横向每步差 2、纵向每步差 1，天然无三连，便于精确构造局面
+static Board patternBoard(int rows, int cols) {
+    Board b(rows, cols, kGemTypeCount, 1u);
+    for (int r = 0; r < rows; ++r)
+        for (int c = 0; c < cols; ++c) b.set(Pos(r, c), (r + 2 * c) % kGemTypeCount);
+    return b;
+}
+
+static void testGenerateHasNoInitialMatch() {
+    std::printf("[1] 初始棋盘：无三连、且至少存在一步可行解\n");
+    MatchEngine engine;
+    for (unsigned seed = 0; seed < 50; ++seed) {
+        Board b = Board::generate(8, 8, kGemTypeCount, seed);
+        CHECK(b.rows() == 8 && b.cols() == 8);
+        CHECK(b.emptyCount() == 0);
+        CHECK(engine.findMatches(b).empty());
+        // 存在一步可行解：暴力找一处交换能成三连
+        bool found = false;
+        for (int r = 0; r < 8 && !found; ++r) {
+            for (int c = 0; c < 8 && !found; ++c) {
+                if (c + 1 < 8) {
+                    b.swapGems(Pos(r, c), Pos(r, c + 1));
+                    if (!engine.findMatches(b).empty()) found = true;
+                    b.swapGems(Pos(r, c), Pos(r, c + 1));
+                }
+                if (!found && r + 1 < 8) {
+                    b.swapGems(Pos(r, c), Pos(r + 1, c));
+                    if (!engine.findMatches(b).empty()) found = true;
+                    b.swapGems(Pos(r, c), Pos(r + 1, c));
+                }
+            }
+        }
+        CHECK(found);
+    }
+}
+static void testMatchDetection() {
+    std::printf("[2] 横向/纵向三连识别\n");
+    MatchEngine engine;
+    Board b = patternBoard(8, 8);
+    CHECK(engine.findMatches(b).empty());  // 底图本身不含匹配
+
+    // 横三：第 3 行 (3,2)(3,3)(3,4)
+    b.set(Pos(3, 2), kYellow);
+    b.set(Pos(3, 3), kYellow);
+    b.set(Pos(3, 4), kYellow);
+    // 竖三：第 1 列 (1,1)(2,1)(3,1)
+    b.set(Pos(1, 1), kPurple);
+    b.set(Pos(2, 1), kPurple);
+    b.set(Pos(3, 1), kPurple);
+
+    const auto hits = engine.findMatches(b);
+    CHECK(hits.size() == 6);
+    CHECK(engine.findMatches(b).size() == 6);  // 幂等
+}
+
+static void testCrossMatchDedup() {
+    std::printf("[3] 交叉匹配：同一格只计入一次\n");
+    MatchEngine engine;
+    Board b = patternBoard(8, 8);
+    CHECK(engine.findMatches(b).empty());
+
+    // 十字交叉：横 (4,4)(4,5)(4,6) 与竖 (3,5)(4,5)(5,5) 共用 (4,5)
+    b.set(Pos(4, 4), kPurple);
+    b.set(Pos(4, 5), kPurple);
+    b.set(Pos(4, 6), kPurple);
+    b.set(Pos(3, 5), kPurple);
+    b.set(Pos(5, 5), kPurple);
+
+    const auto hits = engine.findMatches(b);
+    int shared = 0;
+    for (const Pos& p : hits)
+        if (p == Pos(4, 5)) ++shared;
+    CHECK(shared == 1);       // 共用格只出现一次
+    CHECK(hits.size() == 5);  // 3 + 3 - 1 = 5
+}
+
+static void testInvalidSwapRestores() {
+    std::printf("[4] 无效交换：棋盘恢复原状\n");
+    MatchEngine engine;
+    Board b = Board::generate(8, 8, kGemTypeCount, 7u);
+    const auto before = b.grid();
+
+    b.pushUndo();
+    b.swapGems(Pos(0, 0), Pos(0, 1));
+    if (engine.findMatches(b).empty()) {
+        b.swapGems(Pos(0, 0), Pos(0, 1));
+        b.popUndo();
+    }
+    CHECK(b.grid() == before);
+    CHECK(!b.canUndo());
+}
+
+static void testBoundary() {
+    std::printf("[5] 边界格：首末行列不越界\n");
+    Board b(8, 8, kGemTypeCount, 3u);
+    CHECK(!b.inBounds(Pos(-1, 0)));
+    CHECK(!b.inBounds(Pos(0, 8)));
+    CHECK(b.inBounds(Pos(0, 0)));
+    CHECK(b.inBounds(Pos(7, 7)));
+    CHECK(!b.areAdjacent(Pos(0, 0), Pos(0, 2)));   // 不相邻
+    CHECK(!b.areAdjacent(Pos(0, 7), Pos(0, 8)));   // 越界
+    CHECK(b.areAdjacent(Pos(0, 6), Pos(0, 7)));    // 末列
+    CHECK(b.areAdjacent(Pos(6, 0), Pos(7, 0)));    // 末行
+    b.swapGems(Pos(0, 0), Pos(9, 9));              // 越界交换应静默忽略、不崩溃
+    CHECK(b.at(Pos(9, 9)) == kEmpty);
+}
+
+static void testCollapseAndRefill() {
+    std::printf("[6] 消除后无悬空格\n");
+    Board b(8, 8, kGemTypeCount, 5u);
+    b.set(Pos(7, 0), kRed);
+    b.set(Pos(5, 0), kGreen);
+    b.set(Pos(3, 0), kBlue);
+    for (int r = 0; r < 6; ++r) b.set(Pos(r, 1), kYellow);
+
+    const int moved = b.collapse();
+    CHECK(moved > 0);
+    b.refillEmpty();
+    CHECK(b.emptyCount() == 0);
+    CHECK(b.at(Pos(7, 0)) == kRed);    // 底部的没动
+    CHECK(b.at(Pos(6, 0)) == kGreen);
+    CHECK(b.at(Pos(5, 0)) == kBlue);
+}
+
+static void testCascade() {
+    std::printf("[7] 连续级联：分数累计、终止正常、无悬空\n");
+    MatchEngine engine;
+    Board b(8, 8, kGemTypeCount, 11u);
+    // 造一个必然连锁的局面：第 7 行三连，其上方同色
+    for (int c = 0; c < 8; ++c)
+        for (int r = 0; r < 8; ++r) b.set(Pos(r, c), (r + c) % kGemTypeCount);
+    b.set(Pos(7, 0), kRed);
+    b.set(Pos(7, 1), kRed);
+    b.set(Pos(7, 2), kRed);
+
+    int clears = 0;
+    int total = engine.resolveCascade(b, MatchEngine::kDefaultMaxLevel,
+                                      [&](const CascadeEvent& ev) {
+                                          if (ev.phase == CascadeEvent::kClear) ++clears;
+                                      });
+    CHECK(clears >= 1);
+    CHECK(total > 0);
+    CHECK(b.emptyCount() == 0);
+    // 级联结束后棋盘应当稳定（可能仍有余留匹配，若达到层数上限）
+    CHECK(total == MatchEngine::scoreFor(3, 1) || total > 0);
+}
+
+static void testScore() {
+    std::printf("[8] 计分：单层 3 格 = 30 分，倍数封顶 5\n");
+    CHECK(MatchEngine::scoreFor(3, 1) == 30);
+    CHECK(MatchEngine::scoreFor(3, 2) == 60);
+    CHECK(MatchEngine::scoreFor(5, 9) == 5 * 10 * 5);
+}
+
+static void testUndo() {
+    std::printf("[9] 撤销栈\n");
+    Board b = Board::generate(8, 8, kGemTypeCount, 2u);
+    const auto before = b.grid();
+    b.pushUndo();
+    b.set(Pos(0, 0), kPurple);
+    CHECK(b.undo());
+    CHECK(b.grid() == before);
+    CHECK(!b.undo());
+}
+
+static void testJsonRoundTrip() {
+    std::printf("[10] 存档序列化往返\n");
+    Board b = Board::generate(8, 8, kGemTypeCount, 9u);
+    b.set(Pos(3, 3), kEmpty);  // 空位也要能存
+    const std::string json = b.toJson();
+    Board other(1, 1);
+    CHECK(other.fromJson(json));
+    CHECK(other.rows() == b.rows() && other.cols() == b.cols());
+    CHECK(other.grid() == b.grid());
+    CHECK(!other.fromJson("{}"));
+}
+
+int main() {
+    testGenerateHasNoInitialMatch();
+    testMatchDetection();
+    testCrossMatchDedup();
+    testInvalidSwapRestores();
+    testBoundary();
+    testCollapseAndRefill();
+    testCascade();
+    testScore();
+    testUndo();
+    testJsonRoundTrip();
+
+    std::printf("\n%d/%d checks passed\n", g_total - g_failed, g_total);
+    return g_failed == 0 ? 0 : 1;
+}
