@@ -130,6 +130,12 @@ bool GameController::trySwap(const gc::Pos& a, const gc::Pos& b) {
     score_ += gained;
     if (movesLeft_ > 0) --movesLeft_;
 
+    // 死局检测：一步都走不动就整盘重排（来源：组员B 的 resolve() 末尾逻辑）
+    if (!board_.hasLegalMove()) {
+        board_.reshuffle();
+        emit statusMessage(QStringLiteral("没有可消除的走法，棋盘已自动重排"));
+    }
+
     emit boardChanged();
     emit scoreChanged(score_);
     emit movesChanged(movesLeft_);

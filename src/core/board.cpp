@@ -134,33 +134,46 @@ bool Board::hasAnyLegalMove() const {
     return false;
 }
 
+void Board::fillWithoutRuns() {
+    grid_.assign(rows_, std::vector<int>(cols_, kEmpty));
+    for (int r = 0; r < rows_; ++r) {
+        for (int c = 0; c < cols_; ++c) {
+            // 从"不会立即形成三连"的候选里随机取，保证铺完没有现成的三连
+            std::vector<int> candidates;
+            for (int g = 0; g < gemTypes_; ++g) {
+                if (completesRun(grid_, r, c, g)) continue;
+                candidates.push_back(g);
+            }
+            if (candidates.empty()) {
+                grid_[r][c] = randomGem();
+            } else {
+                std::uniform_int_distribution<int> pick(
+                    0, static_cast<int>(candidates.size()) - 1);
+                grid_[r][c] = candidates[pick(rng_)];
+            }
+        }
+    }
+}
+
 Board Board::generate(int rows, int cols, int gemTypes, unsigned seed) {
     Board b(rows, cols, gemTypes, seed);
     if (rows < 1 || cols < 1) return b;
 
     for (int attempt = 0; attempt < 200; ++attempt) {
-        b.grid_.assign(rows, std::vector<int>(cols, kEmpty));
-        for (int r = 0; r < rows; ++r) {
-            for (int c = 0; c < cols; ++c) {
-                // 从"不会立即形成三连"的候选里随机取，保证初始棋盘无三连
-                std::vector<int> candidates;
-                for (int g = 0; g < gemTypes; ++g) {
-                    if (completesRun(b.grid_, r, c, g)) continue;
-                    candidates.push_back(g);
-                }
-                if (candidates.empty()) {
-                    b.grid_[r][c] = b.randomGem();
-                } else {
-                    std::uniform_int_distribution<int> pick(
-                        0, static_cast<int>(candidates.size()) - 1);
-                    b.grid_[r][c] = candidates[pick(b.rng_)];
-                }
-            }
-        }
-        // 有解校验：一步都走不了就重来
-        if (b.hasAnyLegalMove()) return b;
+        b.fillWithoutRuns();
+        if (b.hasAnyLegalMove()) return b;   // 有解校验：一步都走不了就重铺
     }
     return b;
+}
+
+bool Board::hasLegalMove() const { return hasAnyLegalMove(); }
+
+bool Board::reshuffle() {
+    for (int attempt = 0; attempt < 50; ++attempt) {
+        fillWithoutRuns();
+        if (hasAnyLegalMove()) return true;
+    }
+    return hasAnyLegalMove();
 }
 
 void Board::pushUndo() { undo_.push_back(grid_); }
