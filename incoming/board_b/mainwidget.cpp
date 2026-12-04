@@ -1,0 +1,170 @@
+#include "mainwidget.h"
+#include "gamewidget.h"
+#include "ui_mainwidget.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QInputDialog>
+#include <QLineEdit>
+#include <QList>
+#include <QMessageBox>
+#include <QPair>
+#include <QPushButton>
+#include <QSettings>
+
+#include <algorithm>
+
+namespace {
+
+// 按按钮上的文字找控件。这样你在 Designer 里给按钮换 objectName，也不用改这边的代码。
+QPushButton *findButton(const QWidget *root, const QString &text, bool exact = false)
+{
+    const QList<QPushButton *> buttons = root->findChildren<QPushButton *>();
+    for (QPushButton *b : buttons) {
+        const QString t = b->text().trimmed();
+        if (exact ? (t == text) : t.contains(text))
+            return b;
+    }
+    return nullptr;
+}
+
+} // namespace
+
+MainWidget::MainWidget(QWidget *parent)
+    : QWidget(parent)
+    , ui(new Ui::MainWidget)
+{
+    ui->setupUi(this);
+
+    // 棋盘 → 外壳：分数变了就刷新标签，同时记住当前分数（「记录」要用）
+    connect(ui->boardView, &GameWidget::scoreChanged, this, [this](int score) {
+        m_score = score;
+        ui->scoreLabel->setText(tr("分数：%1").arg(score));
+    });
+
+    // 重新开始
+    connect(ui->restartButton, &QPushButton::clicked, ui->boardView, &GameWidget::restart);
+
+    // 「记录」：精确匹配，免得和「历史记录」混淆
+    if (QPushButton *b = findButton(this, tr("记录"), true))
+        connect(b, &QPushButton::clicked, this, &MainWidget::onRecordClicked);
+
+    // 「历史记录」：包含匹配
+    if (QPushButton *b = findButton(this, tr("历史")))
+        connect(b, &QPushButton::clicked, this, &MainWidget::onHistoryClicked);
+
+    // 「回退」：文字写「回退」或「撤销」都能认出来
+    QPushButton *undoBtn = findButton(this, tr("回退"));
+    if (!undoBtn)
+        undoBtn = findButton(this, tr("撤销"));
+    if (undoBtn)
+        connect(undoBtn, &QPushButton::clicked, ui->boardView, &GameWidget::undo);
+
+    loadRecords();     // 启动时把磁盘上的记录读进来
+}
+
+MainWidget::~MainWidget()
+{
+    delete ui;
+}
+
+// ------------------------------------------------------------------ 存取
+
+QString MainWidget::iniPath()
+{
+    // 记录文件跟 exe 放在同一个文件夹里，方便直接打开看内容。
+    // 想让「清除构建」也不丢记录，可以换成：
+    //   QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+    return QDir(QCoreApplication::applicationDirPath())
+        .filePath(QStringLiteral("records.ini"));
+}
+
+void MainWidget::loadRecords()
+{
+    m_records.clear();
+
+    QSettings ini(iniPath(), QSettings::IniFormat);
+    ini.beginGroup(QStringLiteral("records"));
+
+    const QStringList names = ini.childKeys();       // 这一组里所有的用户名
+    for (const QString &name : names)
+        m_records.insert(name, ini.value(name).toInt());
+
+    ini.endGroup();
+}
+
+void MainWidget::saveRecords() const
+{
+    QSettings ini(iniPath(), QSettings::IniFormat);
+    ini.beginGroup(QStringLiteral("records"));
+
+    // 先清空这一组，保证文件和内存里的表完全一致
+    const QStringList oldKeys = ini.childKeys();
+    for (const QString &key : oldKeys)
+        ini.remove(key);
+
+    for (auto it = m_records.cbegin(); it != m_records.cend(); ++it)
+        ini.setValue(it.key(), it.value());
+
+    ini.endGroup();
+}
+
+// ------------------------------------------------------------------ 按钮
+
+void MainWidget::onRecordClicked()
+{
+    bool ok = false;
+    QString name = QInputDialog::getText(this, tr("记录成绩"),
+                                         tr("输入用户名（本次 %1 分）：").arg(m_score),
+                                         QLineEdit::Normal, QString(), &ok);
+    name = name.trimmed();
+
+    if (!ok || name.isEmpty())
+        return;      // 点了取消，或者没填名字
+
+    // '/' 在 ini 文件里是分组分隔符，用户名里不能出现
+    name.replace(QLatin1Char('/'), QLatin1Char('_'));
+
+    // 同一个人玩了很多次，只保留最高分。想改成每次都覆盖，把下面这个 if 删掉即可
+    const int old = m_records.value(name, -1);
+    if (old >= m_score) {
+        QMessageBox::information(this, tr("记录成绩"),
+                                 tr("「%1」已有更高的记录 %2 分，本次 %3 分没有保存。")
+                                     .arg(name).arg(old).arg(m_score));
+        return;
+    }
+
+    m_records.insert(name, m_score);      // 键值对：用户名 -> 分数
+    saveRecords();                        // 落盘，下次打开还在
+
+    QMessageBox::information(this, tr("记录成绩"),
+                             tr("已保存：%1 → %2 分").arg(name).arg(m_score));
+}
+
+void MainWidget::onHistoryClicked()
+{
+    if (m_records.isEmpty()) {
+        QMessageBox::information(this, tr("历史记录"), tr("还没有任何记录。"));
+        return;
+    }
+
+    // QHash 本身是无序的，先倒进列表再按分数从高到低排序
+    QList<QPair<QString, int>> list;
+    list.reserve(m_records.size());
+    for (auto it = m_records.cbegin(); it != m_records.cend(); ++it)
+        list.append(qMakePair(it.key(), it.value()));
+
+    std::sort(list.begin(), list.end(),
+              [](const QPair<QString, int> &a, const QPair<QString, int> &b) {
+                  return a.second > b.second;
+              });
+
+    QString text;
+    int rank = 1;
+    for (const QPair<QString, int> &p : list)
+        text += QStringLiteral("%1. %2    %3 分\n").arg(rank++).arg(p.first).arg(p.second);
+
+    QMessageBox::information(this,
+                             tr("历史记录（共 %1 条）").arg(int(list.size())),
+                             text);
+}
