@@ -6,6 +6,7 @@
 #include <QMainWindow>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QShortcut>
 #include <QVBoxLayout>
 
 #include "game/gamecontroller.h"
@@ -93,6 +94,14 @@ int main(int argc, char** argv) {
                                  win ? QStringLiteral("目标达成，通关！")
                                      : QStringLiteral("步数用尽，再来一局？"));
     });
+
+    // 调试快捷键：Ctrl+1 横火箭，Ctrl+2 竖火箭，Ctrl+3 炸弹，Ctrl+4 彩虹
+    const char* debugKeys[] = {"Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4"};
+    for (int kind = 1; kind <= 4; ++kind) {
+        auto* shortcut = new QShortcut(QKeySequence(QString::fromLatin1(debugKeys[kind - 1])), &window);
+        QObject::connect(shortcut, &QShortcut::activated, &controller,
+                         [&controller, kind]() { controller.debugAddSpecial(kind); });
+    }
 
     controller.newGame();  // 连接完成后再刷一次初始状态
     window.show();

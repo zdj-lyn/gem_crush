@@ -192,7 +192,7 @@ bool Board::reshuffle() {
     return hasAnyLegalMove();
 }
 
-void Board::pushUndo() { undo_.push_back(grid_); }
+void Board::pushUndo() { undo_.push_back(std::make_pair(grid_, special_)); }
 
 void Board::popUndo() {
     if (!undo_.empty()) undo_.pop_back();
@@ -200,7 +200,8 @@ void Board::popUndo() {
 
 bool Board::undo() {
     if (undo_.empty()) return false;
-    grid_ = undo_.back();
+    grid_ = undo_.back().first;
+    special_ = undo_.back().second;
     undo_.pop_back();
     return true;
 }

@@ -29,6 +29,8 @@ public:
     int selectedCol() const { return selCol_; }
 
     void newGame(unsigned seed = 0u);
+    // 调试/演示用：在随机位置放一颗特殊宝石（0 清除，1 横火箭，2 竖火箭，3 炸弹，4 彩虹）
+    void debugAddSpecial(int special);
 
 public slots:
     void onCellClicked(int row, int col);

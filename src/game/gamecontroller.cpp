@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QFile>
+#include <QRandomGenerator>
 #include <QTextStream>
 
 namespace {
@@ -55,6 +56,16 @@ void GameController::newGame(unsigned seed) {
     emit scoreChanged(score_);
     emit movesChanged(movesLeft_);
     emit statusMessage(QStringLiteral("新游戏开始：点击两个相邻宝石交换，凑成 3 个同类即可消除"));
+}
+
+void GameController::debugAddSpecial(int special) {
+    if (board_.rows() <= 0 || board_.cols() <= 0) return;
+    const int r = QRandomGenerator::global()->bounded(board_.rows());
+    const int c = QRandomGenerator::global()->bounded(board_.cols());
+    board_.setSpecial(gc::Pos(r, c), special);
+    emit boardChanged();
+    emit statusMessage(QStringLiteral("调试：在 (%1,%2) 放置了特殊宝石（类型 %3），凑三连消掉它即可触发")
+                           .arg(r).arg(c).arg(special));
 }
 
 void GameController::clearSelection() {

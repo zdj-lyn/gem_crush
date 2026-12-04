@@ -5,6 +5,7 @@
 #include "types.h"
 
 #include <random>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -74,7 +75,8 @@ private:
     int gemTypes_;
     std::vector<std::vector<int>> grid_;
     std::vector<std::vector<int>> special_;  // 与 grid_ 同尺寸，记录特殊宝石
-    std::vector<std::vector<std::vector<int>>> undo_;  // 快照栈
+    // 快照栈：每项是 (宝石网格, 特殊宝石网格)
+    std::vector<std::pair<std::vector<std::vector<int>>, std::vector<std::vector<int>>>> undo_;
     std::mt19937 rng_;
 };
 
