@@ -44,6 +44,7 @@
 #include <algorithm>    // std::min / std::swap / std::abs
 #include <cstdlib>      // std::abs（整型版本）
 #include <cstring>      // std::memset / std::memcpy
+#include <queue>        // BFS 用的队列
 
 namespace {
 
@@ -117,21 +118,17 @@ QRect GameWidget::boardRect() const
 
 // ---------------------------------------------------------------- 绘制
 
-// 每次窗口需要重画时，Qt 调这个函数（由 update() 触发）。
-// 顺序很关键：先铺底色 → 再画格子凹槽 → 再画宝石 → 最后画提示框（盖在最上层）。
 void GameWidget::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing, true);   // 抗锯齿，圆角才不毛刺
-    p.fillRect(rect(), kBoardBg);                    // 整个控件先刷一层深色底
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.fillRect(rect(), kBoardBg);
 
     const QRect board = boardRect();
     const int cell = board.width() / N;
     if (cell <= 0)
-        return;                                      // 控件太小，没法画，直接放弃这一帧
+        return;
 
-    // ── 第 1 层：每个格子的凹槽 ──
-    // 比格子本身小一圈（+3/-6），形成缝隙，看起来像一格一格的棋盘。
     p.setPen(Qt::NoPen);
     p.setBrush(kSlotBg);
     for (int r = 0; r < N; ++r) {
@@ -142,18 +139,14 @@ void GameWidget::paintEvent(QPaintEvent *)
         }
     }
 
-    // ── 第 2 层：宝石 ──
-    // 比凹槽再小一点（+5/-10），所以宝石和凹槽之间还有一圈底色，层次更清楚。
-    // 动画期间：宝石的 y 坐标会加上"偏离量"（animOffsetRows），看起来正在往下滑；
-    // 正在闪烁的宝石会缩小并泛白，等闪烁结束才真正消失。
     const double flashT = flashProgress();
     for (int r = 0; r < N; ++r) {
         for (int c = 0; c < N; ++c) {
-            const int kind = m_board[r][c];          // 表里这一格的颜色编号
+            const int kind = m_board[r][c];
             if (kind < 0)
-                continue;                            // -1 = 空格，不画
+                continue;
 
-            const double offset = animOffsetRows(r, c);   // 负值 = 还悬在上一格
+            const double offset = animOffsetRows(r, c);
             QRectF gem(board.x() + c * cell + 5,
                        board.y() + (r + offset) * cell + 5,
                        cell - 10, cell - 10);
@@ -162,19 +155,17 @@ void GameWidget::paintEvent(QPaintEvent *)
             const bool flashing = (m_animState == AnimFlash && m_flash[r][c]);
 
             if (flashing) {
-                // 闪烁：以中心为基准缩小
                 const double s = 1.0 - 0.35 * flashT;
                 const QPointF ctr = gem.center();
                 gem = QRectF(ctr.x() - gem.width() * s / 2, ctr.y() - gem.height() * s / 2,
                              gem.width() * s, gem.height() * s);
             } else if (selected) {
-                gem.adjust(-2, -2, 2, 2);            // 选中：向外扩 2 像素
+                gem.adjust(-2, -2, 2, 2);
             }
 
             drawGem(p, gem, kind, selected);
 
             if (flashing) {
-                // 再盖一层白色，形成"闪一下就没了"的效果
                 p.setPen(Qt::NoPen);
                 p.setBrush(QColor(255, 255, 255, int(210 * flashT)));
                 p.drawRoundedRect(gem, 10, 10);
@@ -182,39 +173,29 @@ void GameWidget::paintEvent(QPaintEvent *)
         }
     }
 
-    // ── 第 3 层：非法交换的红框 ──
-    // m_badR1/C1、m_badR2/C2 由 flashInvalid() 设置，240 毫秒后自动清回 -1。
-    // 这里把两个格子分别用数组装起来，循环一次就画完，省得写两遍。
     const int badRows[2] = {m_badR1, m_badR2};
     const int badCols[2] = {m_badC1, m_badC2};
     p.setBrush(Qt::NoBrush);
     p.setPen(QPen(QColor(0xFF, 0x53, 0x53), 3));
     for (int i = 0; i < 2; ++i) {
         if (badRows[i] < 0 || badCols[i] < 0)
-            continue;                                // -1 = 这个位置没有要提示的格子
+            continue;
         const QRectF bad(board.x() + badCols[i] * cell + 2, board.y() + badRows[i] * cell + 2,
                          cell - 4, cell - 4);
         p.drawRoundedRect(bad, 10, 10);
     }
 }
 
-// 画一颗宝石。所有宝石形状完全一样（圆角方块），只靠颜色区分。
-//   p        : 已经建好的画笔（paintEvent 里创建，避免每颗宝石都新建一个 QPainter）
-//   rect     : 这颗宝石要占的矩形
-//   kind     : 颜色编号 0~5，用来查 kGemColors
-//   selected : 是否处于"选中"状态（选中时加白边）
 void GameWidget::drawGem(QPainter &p, const QRectF &rect, int kind, bool selected) const
 {
-    const QColor color = kGemColors[kind % 6];    // %6 是防御性写法，防止越界
+    const QColor color = kGemColors[kind % 6];
 
-    // 主体：加深的描边 + 纯色填充
     p.setPen(QPen(color.darker(150), 2));
     p.setBrush(color);
     p.drawRoundedRect(rect, 10, 10);
 
-    // 选中态：白色描边画在最外层，和任意宝石颜色都能区分开
     if (selected) {
-        p.setBrush(Qt::NoBrush);                 // 只要边，不要再填一遍颜色
+        p.setBrush(Qt::NoBrush);
         p.setPen(QPen(Qt::white, 3));
         p.drawRoundedRect(rect.adjusted(-1, -1, 1, 1), 10, 10);
     }
@@ -363,14 +344,23 @@ void GameWidget::newBoard()
 // 返回值用来算分：颗数 × kScorePerGem。
 int GameWidget::clearMarked(const int marks[N][N])
 {
+    // 「待消除集合」用队列组织：先把要消的坐标全部入队，再逐个出队清除。
+    // 用队列（先进先出）而不是直接双层循环，好处是：
+    //   1) 语义上就是课件说的"队列：处理待消除集合"；
+    //   2) 以后要加"炸弹扩散/连锁触发"时，可以在出队过程中继续 push 新坐标，
+    //      队列动态增长，不会漏格。
+    std::queue<QPoint> toClear;
+    for (int r = 0; r < N; ++r)
+        for (int c = 0; c < N; ++c)
+            if (marks[r][c])
+                toClear.push(QPoint(c, r));    // QPoint 是 (x=列, y=行)
+
     int n = 0;
-    for (int r = 0; r < N; ++r) {
-        for (int c = 0; c < N; ++c) {
-            if (marks[r][c]) {
-                m_board[r][c] = -1;              // -1 = 空，下一步 dropGems 挪下来、refillTop 补新
-                ++n;
-            }
-        }
+    while (!toClear.empty()) {
+        const QPoint p = toClear.front();      // 先进先出
+        toClear.pop();
+        m_board[p.y()][p.x()] = -1;            // -1 = 空，下一步 dropGems 挪下来、refillTop 补新
+        ++n;
     }
     return n;
 }
@@ -429,7 +419,7 @@ int GameWidget::refillTop()
 // L/T/十字 → 以交叉点为中心炸 3x3（最多 9 格）
 //
 // 做法：先把所有"长度 >= 3 的同色线段"找出来（collectRuns），
-// 再用并查集把相交的线段合并成组（analyzeGroups），最后按组的形状扩展 marks。
+// 再把线段建成图、用 BFS 合并成组（analyzeGroups），最后按组的形状扩展 marks。
 // =============================================================================
 
 // 扫出所有长度 >= 3 的同色线段，写进 runs[]
@@ -469,6 +459,9 @@ int GameWidget::collectRuns(const int board[N][N], Run runs[], int maxRuns)
 }
 
 // 把相交的线段合并成"组"，并判定每组是直线几连 / L / T / 十字
+//
+// 用图来做：线段 = 顶点，"两条线段共享某个格子" = 边；
+// 求连通分量就是一次 BFS（广度优先搜索），待处理集合用队列。
 int GameWidget::analyzeGroups(MatchGroup groups[], int maxGroups) const
 {
     Run runs[32];
@@ -482,52 +475,47 @@ int GameWidget::analyzeGroups(MatchGroup groups[], int maxGroups) const
                               : (run.start + k) * N + run.line;
     };
 
-    // ---- 并查集：相交（共享格子）的线段属于同一组 ----
-    int parent[N * N];
-    for (int i = 0; i < N * N; ++i)
-        parent[i] = i;
+    // ---- ① 建图：格子 → 占用它的线段（倒排表，天然知道谁和谁相交）----
+    QList<int> cellRuns[N * N];
+    for (int i = 0; i < runCount; ++i)
+        for (int k = 0; k < runs[i].len; ++k)
+            cellRuns[idxOf(runs[i], k)].append(i);
 
-    auto findRoot = [&parent](int x) {
-        while (parent[x] != x) {
-            parent[x] = parent[parent[x]];      // 路径压缩
-            x = parent[x];
-        }
-        return x;
-    };
-    const auto unite = [&parent, &findRoot](int a, int b) {
-        a = findRoot(a);
-        b = findRoot(b);
-        if (a != b)
-            parent[b] = a;
-    };
-
-    for (int i = 0; i < runCount; ++i) {
-        const Run &run = runs[i];
-        const int first = idxOf(run, 0);
-        for (int k = 1; k < run.len; ++k)
-            unite(first, idxOf(run, k));
+    QList<int> adj[32];                  // 线段邻接表
+    for (int id = 0; id < N * N; ++id) {
+        const QList<int> &owners = cellRuns[id];
+        for (int a = 0; a < owners.size(); ++a)
+            for (int b = a + 1; b < owners.size(); ++b) {
+                adj[owners[a]].append(owners[b]);   // 共享格子 → 连边
+                adj[owners[b]].append(owners[a]);
+            }
     }
 
-    // ---- 按根分组 ----
-    int roots[32];
-    int rootCount = 0;
-    for (int i = 0; i < runCount; ++i) {
-        const int root = findRoot(idxOf(runs[i], 0));
-        bool known = false;
-        for (int j = 0; j < rootCount; ++j)
-            if (roots[j] == root)
-                known = true;
-        if (!known)
-            roots[rootCount++] = root;
-    }
-
+    // ---- ② BFS 求连通分量 ----
+    bool visited[32] = {};
     int out = 0;
-    for (int gi = 0; gi < rootCount && out < maxGroups; ++gi) {
+    for (int start = 0; start < runCount && out < maxGroups; ++start) {
+        if (visited[start])
+            continue;
+
+        std::queue<int> pending;         // ★ 队列：待访问的线段（先进先出 = 一圈圈扩）
+        pending.push(start);
+        visited[start] = true;
+
         int members[32];
         int memberCount = 0;
-        for (int i = 0; i < runCount; ++i)
-            if (findRoot(idxOf(runs[i], 0)) == roots[gi])
-                members[memberCount++] = i;
+        while (!pending.empty()) {
+            const int u = pending.front();
+            pending.pop();
+            members[memberCount++] = u;
+
+            for (int v : adj[u]) {
+                if (!visited[v]) {
+                    visited[v] = true;
+                    pending.push(v);
+                }
+            }
+        }
 
         // 收集这一组的格子（去重），并统计每格被几条线段覆盖
         int hit[N * N] = {};
@@ -797,6 +785,7 @@ void GameWidget::tickAnimation()
             m_score += cleared * kScorePerGem;       // 每颗 10 分：消 3 颗 = 30 分
             emit scoreChanged(m_score);
             emit cascadeStep(m_level, StepClear, cleared);
+            checkTarget();                           // 目标分模式下到分就结束
         }
         beginFall();
         return;
@@ -838,6 +827,21 @@ void GameWidget::finishCascade()
             m_fromRow[r][c] = r;
             m_delay[r][c] = 0;
         }
+    }
+
+    // 连锁全部结算完：把这一步写进两张"同步"的线性表
+    //   ① m_moveLog  第 i 条 = 操作 "[起始行,起始列]->[目标行,目标列]"
+    //   ② m_scoreLog 第 i 条 = 这一步之后的累计得分
+    // 两张表长度永远相同，下标 i 指向同一步操作。
+    if (m_pendingR1 >= 0) {
+        const QString move = QStringLiteral("[%1,%2]->[%3,%4]")
+                                 .arg(m_pendingR1).arg(m_pendingC1)
+                                 .arg(m_pendingR2).arg(m_pendingC2);
+        m_moveLog.append(move);
+        m_scoreLog.append(m_score);
+        emit moveLogged(move, m_score);
+
+        m_pendingR1 = m_pendingC1 = m_pendingR2 = m_pendingC2 = -1;
     }
 
     // 一步都走不动（死局）→ 整盘重排，并通知外壳弹提示
@@ -915,6 +919,9 @@ void GameWidget::mousePressEvent(QMouseEvent *event)
     if (isAnimating())
         return;                    // 动画播放中不接受点击，否则会和位移/消除打架
 
+    if (m_finished)
+        return;                    // 目标分模式下已通关，不再接受操作
+
     const QRect board = boardRect();
     const int cell = board.width() / N;
     if (cell <= 0)
@@ -964,6 +971,14 @@ void GameWidget::mousePressEvent(QMouseEvent *event)
     if (findMatches(marks)) {
         // 换出了三连：正式生效，进入消除流程
         m_selRow = m_selCol = -1;
+
+        // 先记下这次交换的两个格子；等连锁全部结算完（finishCascade）
+        // 再连同得分一起写进两张线性表 —— 这样日志里"一步 = 一条"，不含中间过程。
+        m_pendingR1 = r1;
+        m_pendingC1 = c1;
+        m_pendingR2 = row;
+        m_pendingC2 = col;
+
         update();
         resolve();
     } else {
@@ -976,6 +991,28 @@ void GameWidget::mousePressEvent(QMouseEvent *event)
     }
 }
 
+// 切换模式：会重开一局（分数、日志、回退栈全部清空）
+void GameWidget::setMode(Mode mode)
+{
+    if (m_mode == mode)
+        return;
+    m_mode = mode;
+    emit modeChanged(int(mode));
+    restart();
+}
+
+// 目标分模式下检查是否达标；达标就标记结束并通知外壳
+void GameWidget::checkTarget()
+{
+    if (m_finished || m_mode != ModeTarget)
+        return;                       // 已通关 / 无尽模式 → 不用检查
+    if (m_score < kTargetScore)
+        return;                       // 还没到
+
+    m_finished = true;
+    emit targetReached(kTargetScore);
+}
+
 // 「重新开始」按钮调这个：分数清零、清掉各种临时状态、重铺棋盘。
 void GameWidget::restart()
 {
@@ -984,6 +1021,7 @@ void GameWidget::restart()
     m_animState = AnimIdle;
     m_animElapsed = 0;
     m_level = 0;
+    m_finished = false;                              // 重开就不再是"已通关"
     std::memset(m_flash, 0, sizeof(m_flash));
     for (int r = 0; r < N; ++r) {
         for (int c = 0; c < N; ++c) {
@@ -996,6 +1034,9 @@ void GameWidget::restart()
     m_selRow = m_selCol = -1;
     m_badR1 = m_badC1 = m_badR2 = m_badC2 = -1;
     m_undoStack.clear();                             // 新的一局，回退历史也清空
+    m_moveLog.clear();                               // 两张线性表一起清空（保持同步）
+    m_scoreLog.clear();
+    m_pendingR1 = m_pendingC1 = m_pendingR2 = m_pendingC2 = -1;
     newBoard();
     emit scoreChanged(m_score);                      // 让分支标签显示成 0
     update();
@@ -1023,6 +1064,8 @@ void GameWidget::undo()
 {
     if (isAnimating())
         return;                                       // 动画播放中不许回退
+    if (m_finished)
+        return;                                       // 已通关，不允许再撤销
     if (m_undoStack.isEmpty())
         return;                                       // 没有可回退的步骤，静默返回
 
@@ -1031,6 +1074,12 @@ void GameWidget::undo()
     m_score = s.score;                                // 还原分数
     m_selRow = m_selCol = -1;
     m_badR1 = m_badC1 = m_badR2 = m_badC2 = -1;
+
+    // 撤销一步：两张线性表也要同步退掉最后一条，否则日志和棋盘状态对不上
+    if (!m_moveLog.isEmpty())
+        m_moveLog.removeLast();
+    if (!m_scoreLog.isEmpty())
+        m_scoreLog.removeLast();
 
     emit scoreChanged(m_score);                       // 分数标签跟着变回去
     update();

@@ -6,7 +6,7 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>560</width>
+    <width>700</width>
     <height>700</height>
    </rect>
   </property>
@@ -94,6 +94,20 @@
       </spacer>
      </item>
      <item>
+      <widget class="QComboBox" name="modeCombo">
+       <item>
+        <property name="text">
+         <string>目标分模式</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>无尽模式</string>
+        </property>
+       </item>
+      </widget>
+     </item>
+     <item>
       <widget class="QPushButton" name="restartButton">
        <property name="text">
         <string>重新开始</string>
@@ -133,7 +147,7 @@
      </property>
      <property name="minimumSize">
       <size>
-       <width>480</width>
+       <width>600</width>
        <height>480</height>
       </size>
      </property>

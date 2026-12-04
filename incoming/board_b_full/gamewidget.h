@@ -3,6 +3,8 @@
 
 #include <QList>
 #include <QRectF>
+#include <QString>
+#include <QStringList>
 #include <QWidget>
 
 QT_BEGIN_NAMESPACE
@@ -27,6 +29,15 @@ public:
     // 每颗宝石消掉给多少分
     static constexpr int kScorePerGem = 10;
 
+    // 目标分：达到就算通关（只在"目标分模式"下生效）。想改就改这一个数字
+    static constexpr int kTargetScore = 300;
+
+    // 游戏模式
+    enum Mode : int {
+        ModeTarget  = 0,   // 目标分模式：达到 kTargetScore 就结束
+        ModeEndless = 1    // 无尽模式：没有目标分，可以一直玩
+    };
+
     // 动画钩子 cascadeStep() 里的"阶段"编号
     enum Step : int {
         StepClear  = 0,
@@ -39,14 +50,26 @@ public:
         ShapeLine3 = 0,   // 普通三连：只消这 3 个
         ShapeLine4,       // 直线四连：整行 / 整列全消
         ShapeLine5,       // 直线五连：全场同色全消
-        ShapeL,           // L 形：交叉点炸 3x3
-        ShapeT,           // T 形：交叉点炸 3x3
-        ShapeCross        // 十字：交叉点炸 3x3
+        ShapeL,           // L 形：交叉点为中心炸 3x3
+        ShapeT,           // T 形：交叉点为中心炸 3x3
+        ShapeCross        // 十字：交叉点为中心炸 3x3
     };
 
     explicit GameWidget(QWidget *parent = nullptr);
 
     QSize sizeHint() const override;
+
+    // ---- 两张同步的线性表（下标 i 对应同一步操作）----
+    // ① 操作序列，格式 "[行,列]->[行,列]"
+    const QStringList &moveLog() const { return m_moveLog; }
+    // ② 每一步操作结束后的累计得分
+    const QList<int> &scoreLog() const { return m_scoreLog; }
+
+    // ---- 模式与目标分 ----
+    void setMode(Mode mode);                  // 切换模式（会重开一局）
+    Mode mode() const { return m_mode; }
+    int  targetScore() const { return kTargetScore; }
+    bool isFinished() const { return m_finished; }   // 目标分模式下的"已通关"
 
 public slots:
     void restart();
@@ -60,6 +83,15 @@ signals:
 
     // 棋盘死局、已自动重排
     void boardReshuffled();
+
+    // 一步操作结算完毕（两张线性表各追加了一条）
+    void moveLogged(const QString &move, int scoreAfter);
+
+    // 目标分模式下达到目标分（游戏结束）
+    void targetReached(int target);
+
+    // 模式变了（外壳据此启用/禁用「记录」「历史记录」等按钮）
+    void modeChanged(int mode);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -97,15 +129,15 @@ private:
     bool findMatches(int marks[N][N]) const;
     bool hasPossibleMove() const;
     void newBoard();
-    int  clearMarked(const int marks[N][N]);
+    int  clearMarked(const int marks[N][N]);   // 待消除坐标先入队，再逐个出队清除
     int  dropGems();
     int  refillTop();
 
-    // ---- 形状识别与效果 ----
+    // ---- 形状识别与效果（图 + BFS）----
     static int  collectRuns(const int board[N][N], Run runs[], int maxRuns);
     int  analyzeGroups(MatchGroup groups[], int maxGroups) const;
     void expandByShape(const MatchGroup &group, int marks[N][N]) const;
-    bool prepareLayer(int marks[N][N]) const;   // 找匹配 + 按形状扩展 marks
+    bool prepareLayer(int marks[N][N]) const;
 
     // ---- 动画状态机 ----
     void resolve();
@@ -114,6 +146,7 @@ private:
     void beginDropIn();
     void finishCascade();
     void tickAnimation();
+    void checkTarget();                // 目标分模式下检查是否达标
     double animOffsetRows(int row, int col) const;
     double flashProgress() const;
     bool isAnimating() const { return m_animState != AnimIdle; }
@@ -136,6 +169,13 @@ private:
     int m_badR2 = -1, m_badC2 = -1;
     int m_score = 0;
 
+    Mode m_mode = ModeTarget;          // 当前模式
+    bool m_finished = false;           // 目标分模式下是否已达成目标（达成后不再接受操作）
+
+    // 本次操作的两个格子（交换成功后先记下，等连锁全部结算完再写进日志）
+    int m_pendingR1 = -1, m_pendingC1 = -1;
+    int m_pendingR2 = -1, m_pendingC2 = -1;
+
     // ---- 动画数据 ----
     QTimer *m_animTimer = nullptr;
     AnimState m_animState = AnimIdle;
@@ -145,6 +185,11 @@ private:
     int m_fromRow[N][N];
     int m_delay[N][N];
 
+    // ---- 两张同步的线性表 ----
+    QStringList m_moveLog;             // ① 操作序列："[2,3]->[2,4]"
+    QList<int>  m_scoreLog;            // ② 该步之后的累计得分
+
+    // 回退用：每走一步合法棋之前，把整盘棋和分数存一份（LIFO 快照栈）
     struct Snapshot {
         int board[N][N];
         int score;

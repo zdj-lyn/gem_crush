@@ -2,7 +2,9 @@
 #include "gamewidget.h"
 #include "ui_mainwidget.h"
 
+#include <QComboBox>
 #include <QCoreApplication>
+#include <QDebug>
 #include <QDir>
 #include <QInputDialog>
 #include <QLineEdit>
@@ -40,7 +42,29 @@ MainWidget::MainWidget(QWidget *parent)
     // 棋盘 → 外壳：分数变了就刷新标签，同时记住当前分数（「记录」要用）
     connect(ui->boardView, &GameWidget::scoreChanged, this, [this](int score) {
         m_score = score;
-        ui->scoreLabel->setText(tr("分数：%1").arg(score));
+        if (ui->boardView->mode() == GameWidget::ModeTarget)
+            ui->scoreLabel->setText(
+                tr("分数：%1 / %2").arg(score).arg(ui->boardView->targetScore()));
+        else
+            ui->scoreLabel->setText(tr("分数：%1").arg(score));
+    });
+
+    // 模式下拉框：切换模式（棋盘会重开一局）
+    connect(ui->modeCombo, &QComboBox::currentIndexChanged,
+            this, &MainWidget::onModeChanged);
+
+    // 棋盘那边改了模式时，同步外壳的按钮状态
+    connect(ui->boardView, &GameWidget::modeChanged, this, [this] {
+        updateModeUi();
+    });
+
+    // 目标分模式：达标 → 弹框
+    connect(ui->boardView, &GameWidget::targetReached, this, [this](int target) {
+        QTimer::singleShot(0, this, [this, target] {
+            QMessageBox::information(this, tr("通关"),
+                                     tr("恭喜！已达成目标 %1 分。\n要点「重新开始」才能再来一局。")
+                                         .arg(target));
+        });
     });
 
     // 死局：棋盘已自动重排 → 弹提示框告诉玩家
@@ -53,6 +77,13 @@ MainWidget::MainWidget(QWidget *parent)
                                      tr("没有可以消除的走法，棋盘已自动重排。"));
         });
     });
+
+    // 每步操作结算完都会发一次 —— 打印到「应用程序输出」，
+    // 用来验证两张线性表（操作序列 + 得分）始终同步。
+    connect(ui->boardView, &GameWidget::moveLogged, this,
+            [](const QString &move, int scoreAfter) {
+                qDebug().noquote() << "第" << move << "步 → 累计分数" << scoreAfter;
+            });
 
     // 重新开始
     connect(ui->restartButton, &QPushButton::clicked, ui->boardView, &GameWidget::restart);
@@ -85,11 +116,41 @@ MainWidget::MainWidget(QWidget *parent)
     //         });
 
     loadRecords();     // 启动时把磁盘上的记录读进来
+    updateModeUi();    // 按当前模式刷新按钮可用性和分数标签
 }
 
 MainWidget::~MainWidget()
 {
     delete ui;
+}
+
+// ------------------------------------------------------------------ 模式
+
+// 下拉框切换：0 = 目标分模式，1 = 无尽模式
+void MainWidget::onModeChanged(int index)
+{
+    ui->boardView->setMode(index == 0 ? GameWidget::ModeTarget
+                                      : GameWidget::ModeEndless);
+    updateModeUi();
+}
+
+// 按当前模式：启用/禁用「记录」「历史记录」，并刷新分数标签
+void MainWidget::updateModeUi()
+{
+    const bool endless = (ui->boardView->mode() == GameWidget::ModeEndless);
+
+    // 「记录」「历史记录」只有无尽模式才能点
+    if (QPushButton *b = findButton(this, tr("记录"), true))
+        b->setEnabled(endless);
+    if (QPushButton *b = findButton(this, tr("历史")))
+        b->setEnabled(endless);
+
+    // 分数标签：目标分模式显示 "分数：x / 300"，无尽模式只显示分数
+    if (endless)
+        ui->scoreLabel->setText(tr("分数：%1").arg(m_score));
+    else
+        ui->scoreLabel->setText(
+            tr("分数：%1 / %2").arg(m_score).arg(ui->boardView->targetScore()));
 }
 
 // ------------------------------------------------------------------ 存取
