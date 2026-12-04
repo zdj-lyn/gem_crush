@@ -198,18 +198,46 @@ int MatchEngine::resolveCascade(Board& board, int maxLevel, const StepCallback& 
         const int gained = scoreFor(static_cast<int>(hits.size()), level);
         total += gained;
 
-        if (onStep) onStep(CascadeEvent{CascadeEvent::kClear, hits, level, gained, total});
+        if (onStep) {
+            CascadeEvent ev;
+            ev.phase = CascadeEvent::kClear;
+            ev.cells = hits;
+            ev.level = level;
+            ev.gained = gained;
+            ev.total = total;
+            onStep(ev);
+        }
 
         for (const Pos& p : hits) board.set(p, kEmpty);
 
-        board.collapse();
-        if (onStep) onStep(CascadeEvent{CascadeEvent::kFall, std::vector<Pos>(), level, 0, total});
+        // 下落：把每颗宝石的 from -> to 一起交给界面，动画才有数据可播
+        const std::vector<FallMove> moves = board.collapse();
+        if (onStep) {
+            CascadeEvent ev;
+            ev.phase = CascadeEvent::kFall;
+            ev.moves = moves;
+            ev.level = level;
+            ev.gained = static_cast<int>(moves.size());
+            ev.total = total;
+            onStep(ev);
+        }
 
         board.refillEmpty();
-        if (onStep) onStep(CascadeEvent{CascadeEvent::kRefill, std::vector<Pos>(), level, 0, total});
+        if (onStep) {
+            CascadeEvent ev;
+            ev.phase = CascadeEvent::kRefill;
+            ev.level = level;
+            ev.total = total;
+            onStep(ev);
+        }
     }
 
-    if (onStep) onStep(CascadeEvent{CascadeEvent::kFinished, std::vector<Pos>(), 0, 0, total});
+    if (onStep) {
+        CascadeEvent ev;
+        ev.phase = CascadeEvent::kFinished;
+        ev.total = total;
+        onStep(ev);
+    }
     return total;
 }
 

@@ -135,8 +135,12 @@ static void testCollapseAndRefill() {
     b.set(Pos(3, 0), kBlue);
     for (int r = 0; r < 6; ++r) b.set(Pos(r, 1), kYellow);
 
-    const int moved = b.collapse();
-    CHECK(moved > 0);
+    const std::vector<FallMove> moves = b.collapse();
+    CHECK(!moves.empty());
+    for (const FallMove& m : moves) {
+        CHECK(m.from.col == m.to.col);   // 只在同一列内掉落
+        CHECK(m.to.row > m.from.row);    // 只会往下，不会往上
+    }
     b.refillEmpty();
     CHECK(b.emptyCount() == 0);
     CHECK(b.at(Pos(7, 0)) == kRed);    // 底部的没动
@@ -156,11 +160,18 @@ static void testCascade() {
     b.set(Pos(7, 2), kRed);
 
     int clears = 0;
+    int fallen = 0;
     int total = engine.resolveCascade(b, MatchEngine::kDefaultMaxLevel,
                                       [&](const CascadeEvent& ev) {
                                           if (ev.phase == CascadeEvent::kClear) ++clears;
+                                          if (ev.phase == CascadeEvent::kFall) {
+                                              fallen += static_cast<int>(ev.moves.size());
+                                              for (const FallMove& m : ev.moves)
+                                                  CHECK(m.to.row > m.from.row);
+                                          }
                                       });
     CHECK(clears >= 1);
+    CHECK(fallen >= 1);  // 消除后必须产生下落轨迹，动画才有数据
     CHECK(total > 0);
     CHECK(b.emptyCount() == 0);
     // 级联结束后棋盘应当稳定（可能仍有余留匹配，若达到层数上限）

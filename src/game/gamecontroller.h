@@ -42,6 +42,8 @@ signals:
     void scoreChanged(int score);
     void movesChanged(int moves);
     void clearFlash(const QVector<QPoint>& cells);
+    // 下落动画数据：from 与 to 一一对应，坐标是 (col, row)
+    void fallMoves(const QVector<QPoint>& from, const QVector<QPoint>& to);
     void statusMessage(const QString& text);
     void gameOver(bool win);
 
