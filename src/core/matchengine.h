@@ -1,4 +1,4 @@
-// MatchEngine：匹配识别 + 队列驱动的级联消解 + 计分。
+// MatchEngine：匹配识别 + 形状分组 + 队列驱动的级联消解 + 计分。
 #pragma once
 
 #include "board.h"
@@ -7,6 +7,16 @@
 #include <vector>
 
 namespace gc {
+
+// 一个匹配组：由若干条相交的同色线段合并而成
+struct MatchGroup {
+    enum Shape { kLine3, kLine4, kLine5, kL, kT, kCross };
+
+    Shape shape = kLine3;
+    bool horizontal = true;   // 直线组的走向（非直线组忽略）
+    std::vector<Pos> cells;   // 该组覆盖的全部格子，已去重
+    Pos anchor;               // 特殊宝石生成位置：交叉点（直线组取中点）
+};
 
 struct CascadeEvent {
     enum Phase { kClear, kFall, kRefill, kFinished };
@@ -21,7 +31,10 @@ using StepCallback = std::function<void(const CascadeEvent&)>;
 
 class MatchEngine {
 public:
-    // 返回全部匹配格，已按坐标去重（交叉匹配只出现一次）
+    // 按形状分组的匹配结果：L 形 / T 形 / 十字形各成一组
+    std::vector<MatchGroup> findMatchGroups(const Board& board) const;
+
+    // 全部匹配格，已按坐标去重（交叉匹配只出现一次）
     std::vector<Pos> findMatches(const Board& board) const;
     bool hasMatch(const Board& board) const;
 
@@ -30,7 +43,6 @@ public:
     static int scoreFor(int cellCount, int level);
 
     // 队列驱动的级联：消除 -> 掉落 -> 补充 -> 再扫描，直到无匹配或达到 maxLevel
-    // 返回本次级联总得分
     int resolveCascade(Board& board, int maxLevel, const StepCallback& onStep) const;
 
     static const int kDefaultMaxLevel = 5;
