@@ -40,6 +40,11 @@ void GameView::setGrid(const std::vector<std::vector<int>>& grid) {
     update();
 }
 
+void GameView::setSpecials(const std::vector<std::vector<int>>& specials) {
+    specials_ = specials;
+    update();
+}
+
 void GameView::setSelection(int row, int col) {
     selRow_ = row;
     selCol_ = col;
@@ -97,6 +102,24 @@ void GameView::paintEvent(QPaintEvent*) {
             p.setBrush(QColor(255, 255, 255, 46));
             p.drawEllipse(cell.adjusted(cell.width() * 0.22, cell.height() * 0.16,
                                         -cell.width() * 0.46, -cell.height() * 0.62));
+        }
+    }
+
+    // 特殊宝石的标记：火箭画一条线，炸弹画一个圈
+    for (int r = 0; r < static_cast<int>(specials_.size()); ++r) {
+        for (int c = 0; c < static_cast<int>(specials_[r].size()); ++c) {
+            const int special = specials_[r][c];
+            if (special == gc::kSpecialNone) continue;
+            const QRect cell = cellRect(r, c).adjusted(6, 6, -6, -6);
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(QColor(255, 255, 255, 210), 2));
+            if (special == gc::kSpecialRowBlast) {
+                p.drawLine(cell.left(), cell.center().y(), cell.right(), cell.center().y());
+            } else if (special == gc::kSpecialColBlast) {
+                p.drawLine(cell.center().x(), cell.top(), cell.center().x(), cell.bottom());
+            } else if (special == gc::kSpecialBomb) {
+                p.drawEllipse(cell);
+            }
         }
     }
 

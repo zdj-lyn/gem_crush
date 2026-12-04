@@ -21,6 +21,7 @@ public:
     bool inBounds(const Pos& p) const;
     int  at(const Pos& p) const;              // 越界返回 kEmpty
     int  specialAt(const Pos& p) const;       // 特殊宝石类型，普通宝石返回 kSpecialNone
+    const std::vector<std::vector<int>>& specialGrid() const { return special_; }
     void setSpecial(const Pos& p, int special);
     void set(const Pos& p, int gem);
     const std::vector<std::vector<int>>& grid() const { return grid_; }

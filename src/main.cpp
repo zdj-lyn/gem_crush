@@ -72,6 +72,7 @@ int main(int argc, char** argv) {
 
     QObject::connect(&controller, &GameController::boardChanged, view, [&]() {
         view->setGrid(controller.board().grid());
+        view->setSpecials(controller.board().specialGrid());
     });
     QObject::connect(&controller, &GameController::selectionChanged, view, [&]() {
         view->setSelection(controller.selectedRow(), controller.selectedCol());
