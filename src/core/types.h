@@ -30,6 +30,14 @@ struct Pos {
     }
 };
 
+// 特殊宝石：消除时额外触发范围效果
+enum Special : int {
+    kSpecialNone = 0,
+    kSpecialRowBlast = 1,  // 横火箭：消除整行
+    kSpecialColBlast = 2,  // 竖火箭：消除整列
+    kSpecialBomb = 3       // 炸弹：消除 3×3
+};
+
 // 一次下落：宝石从 from 掉到 to（同一列，to.row > from.row）。
 // 供界面播放下落动画用，算法层不关心怎么画。
 struct FallMove {

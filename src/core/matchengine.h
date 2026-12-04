@@ -4,6 +4,7 @@
 #include "board.h"
 
 #include <functional>
+#include <set>
 #include <vector>
 
 namespace gc {
@@ -32,6 +33,12 @@ using StepCallback = std::function<void(const CascadeEvent&)>;
 
 class MatchEngine {
 public:
+    // 形状 -> 特殊宝石类型（不在 match-3 里生成特殊宝石的返回 kSpecialNone）
+    static int specialForShape(const MatchGroup& group);
+
+    // 把待消除集合中被消除的特殊宝石的影响范围展开（支持连锁触发）
+    std::set<Pos> expandSpecials(const Board& board, std::set<Pos> cells) const;
+
     // 按形状分组的匹配结果：L 形 / T 形 / 十字形各成一组
     std::vector<MatchGroup> findMatchGroups(const Board& board) const;
 

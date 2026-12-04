@@ -40,6 +40,17 @@ bool gridHasMatch(const std::vector<std::vector<int>>& g) {
 Board::Board(int rows, int cols, int gemTypes, unsigned seed)
     : rows_(rows), cols_(cols), gemTypes_(gemTypes), rng_(seed) {
     grid_.assign(rows_, std::vector<int>(cols_, kEmpty));
+    special_.assign(rows_, std::vector<int>(cols_, kSpecialNone));
+}
+
+int Board::specialAt(const Pos& p) const {
+    if (!inBounds(p)) return kSpecialNone;
+    return special_[p.row][p.col];
+}
+
+void Board::setSpecial(const Pos& p, int special) {
+    if (!inBounds(p)) return;
+    special_[p.row][p.col] = special;
 }
 
 bool Board::inBounds(const Pos& p) const {
@@ -54,6 +65,7 @@ int Board::at(const Pos& p) const {
 void Board::set(const Pos& p, int gem) {
     if (!inBounds(p)) return;
     grid_[p.row][p.col] = gem;
+    if (gem == kEmpty) special_[p.row][p.col] = kSpecialNone;  // 清空格子时连特殊属性一起清掉
 }
 
 int Board::randomGem() {
@@ -69,6 +81,7 @@ bool Board::areAdjacent(const Pos& a, const Pos& b) const {
 void Board::swapGems(const Pos& a, const Pos& b) {
     if (!inBounds(a) || !inBounds(b)) return;
     std::swap(grid_[a.row][a.col], grid_[b.row][b.col]);
+    std::swap(special_[a.row][a.col], special_[b.row][b.col]);  // 特殊宝石跟着走
 }
 
 std::vector<FallMove> Board::collapse() {
@@ -79,7 +92,9 @@ std::vector<FallMove> Board::collapse() {
             if (grid_[r][c] != kEmpty) {
                 if (write != r) {
                     grid_[write][c] = grid_[r][c];
+                    special_[write][c] = special_[r][c];
                     grid_[r][c] = kEmpty;
+                    special_[r][c] = kSpecialNone;
                     moves.push_back(FallMove{Pos(r, c), Pos(write, c)});
                 }
                 --write;
@@ -136,6 +151,7 @@ bool Board::hasAnyLegalMove() const {
 
 void Board::fillWithoutRuns() {
     grid_.assign(rows_, std::vector<int>(cols_, kEmpty));
+    special_.assign(rows_, std::vector<int>(cols_, kSpecialNone));
     for (int r = 0; r < rows_; ++r) {
         for (int c = 0; c < cols_; ++c) {
             // 从"不会立即形成三连"的候选里随机取，保证铺完没有现成的三连
@@ -202,6 +218,16 @@ std::string Board::toJson() const {
         }
         os << ']';
     }
+    os << "],\"special\":[";
+    for (int r = 0; r < rows_; ++r) {
+        if (r) os << ',';
+        os << '[';
+        for (int c = 0; c < cols_; ++c) {
+            if (c) os << ',';
+            os << special_[r][c];
+        }
+        os << ']';
+    }
     os << "]}";
     return os.str();
 }
@@ -242,6 +268,13 @@ bool Board::fromJson(const std::string& text) {
     std::size_t k = 3;
     for (int r = 0; r < rows_; ++r)
         for (int c = 0; c < cols_; ++c) grid_[r][c] = nums[k++];
+
+    special_.assign(rows_, std::vector<int>(cols_, kSpecialNone));
+    // 旧存档没有 special 段，读不到就全部当普通宝石
+    if (nums.size() >= static_cast<std::size_t>(3 + 2 * rows * cols)) {
+        for (int r = 0; r < rows_; ++r)
+            for (int c = 0; c < cols_; ++c) special_[r][c] = nums[k++];
+    }
     undo_.clear();
     return true;
 }

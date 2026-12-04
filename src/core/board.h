@@ -20,6 +20,8 @@ public:
 
     bool inBounds(const Pos& p) const;
     int  at(const Pos& p) const;              // 越界返回 kEmpty
+    int  specialAt(const Pos& p) const;       // 特殊宝石类型，普通宝石返回 kSpecialNone
+    void setSpecial(const Pos& p, int special);
     void set(const Pos& p, int gem);
     const std::vector<std::vector<int>>& grid() const { return grid_; }
 
@@ -70,6 +72,7 @@ private:
     int cols_;
     int gemTypes_;
     std::vector<std::vector<int>> grid_;
+    std::vector<std::vector<int>> special_;  // 与 grid_ 同尺寸，记录特殊宝石
     std::vector<std::vector<std::vector<int>>> undo_;  // 快照栈
     std::mt19937 rng_;
 };

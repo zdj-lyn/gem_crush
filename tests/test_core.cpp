@@ -287,6 +287,85 @@ static void testMatchGroups() {
         CHECK(engine.findMatchGroups(b).size() == 2);
     }
 }
+// 数一数场上有几颗指定类型的特殊宝石
+static int countSpecial(const Board& b, int special) {
+    int n = 0;
+    for (int r = 0; r < b.rows(); ++r)
+        for (int c = 0; c < b.cols(); ++c)
+            if (b.specialAt(Pos(r, c)) == special) ++n;
+    return n;
+}
+
+static void testSpecialGems() {
+    std::printf("[13] 特殊宝石：生成、触发、随下落、存档\n");
+    MatchEngine engine;
+
+    {   // 横 4 连 -> 整行火箭
+        Board b = patternBoard(8, 8);
+        for (int c = 1; c <= 4; ++c) b.set(Pos(3, c), kRed);
+        // 保证这 4 格确实成一组横线
+        CHECK(engine.findMatchGroups(b).size() == 1);
+        engine.resolveCascade(b, 1, nullptr);
+        CHECK(countSpecial(b, kSpecialRowBlast) == 1);
+    }
+
+    {   // 竖 4 连 -> 整列火箭
+        Board b = patternBoard(8, 8);
+        for (int r = 1; r <= 4; ++r) b.set(Pos(r, 2), kBlue);
+        CHECK(engine.findMatchGroups(b).size() == 1);
+        engine.resolveCascade(b, 1, nullptr);
+        CHECK(countSpecial(b, kSpecialColBlast) == 1);
+    }
+
+    {   // L 形 -> 炸弹（用空棋盘，避免底图把竖线延长成 T 形）
+        Board b = Board(8, 8, kGemTypeCount, 1u);
+        for (int c = 2; c <= 4; ++c) b.set(Pos(3, c), kYellow);
+        for (int r = 1; r <= 3; ++r) b.set(Pos(r, 4), kYellow);
+        const auto groups = engine.findMatchGroups(b);
+        CHECK(groups.size() == 1 && groups[0].shape == MatchGroup::kL);
+        engine.resolveCascade(b, 1, nullptr);
+        CHECK(countSpecial(b, kSpecialBomb) == 1);
+    }
+
+    {   // 普通三连不生成特殊宝石
+        Board b = patternBoard(8, 8);
+        for (int c = 2; c <= 4; ++c) b.set(Pos(3, c), kGreen);
+        engine.resolveCascade(b, 1, nullptr);
+        CHECK(countSpecial(b, kSpecialBomb) == 0);
+        CHECK(countSpecial(b, kSpecialRowBlast) == 0);
+    }
+
+    {   // 炸弹被消除时扩大范围：3 颗的基础局应打出远高于 3 颗的分数
+        Board b = Board(8, 8, kGemTypeCount, 1u);
+        b.set(Pos(4, 2), kGreen);
+        b.set(Pos(4, 3), kGreen);
+        b.set(Pos(4, 4), kGreen);
+        b.setSpecial(Pos(4, 3), kSpecialBomb);
+        const int total = engine.resolveCascade(b, 1, nullptr);
+        CHECK(total > MatchEngine::scoreFor(3, 1));   // 大于普通三连
+        CHECK(total >= MatchEngine::scoreFor(9, 1));  // 3×3 至少 9 格
+    }
+
+    {   // 特殊宝石跟着下落走
+        Board b = Board(8, 8, kGemTypeCount, 1u);
+        b.set(Pos(5, 0), kRed);
+        b.setSpecial(Pos(5, 0), kSpecialBomb);
+        const std::vector<FallMove> moves = b.collapse();
+        CHECK(b.specialAt(Pos(7, 0)) == kSpecialBomb);
+        CHECK(b.specialAt(Pos(5, 0)) == kSpecialNone);
+        CHECK(!moves.empty());
+    }
+
+    {   // 存档往返保留特殊宝石
+        Board b = Board(8, 8, kGemTypeCount, 1u);
+        b.set(Pos(2, 2), kPurple);
+        b.setSpecial(Pos(2, 2), kSpecialRowBlast);
+        Board other(1, 1);
+        CHECK(other.fromJson(b.toJson()));
+        CHECK(other.specialAt(Pos(2, 2)) == kSpecialRowBlast);
+        CHECK(other.at(Pos(2, 2)) == kPurple);
+    }
+}
 int main() {
     testGenerateHasNoInitialMatch();
     testMatchDetection();
@@ -300,6 +379,7 @@ int main() {
     testJsonRoundTrip();
     testReshuffle();
     testMatchGroups();
+    testSpecialGems();
 
     std::printf("\n%d/%d checks passed\n", g_total - g_failed, g_total);
     return g_failed == 0 ? 0 : 1;
