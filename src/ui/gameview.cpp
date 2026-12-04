@@ -119,6 +119,10 @@ void GameView::paintEvent(QPaintEvent*) {
                 p.drawLine(cell.center().x(), cell.top(), cell.center().x(), cell.bottom());
             } else if (special == gc::kSpecialBomb) {
                 p.drawEllipse(cell);
+            } else if (special == gc::kSpecialRainbow) {
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor(255, 255, 255, 170));
+                p.drawEllipse(QPointF(cell.center()), cell.width() * 0.22, cell.height() * 0.22);
             }
         }
     }

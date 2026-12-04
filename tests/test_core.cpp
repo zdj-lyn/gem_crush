@@ -366,6 +366,46 @@ static void testSpecialGems() {
         CHECK(other.at(Pos(2, 2)) == kPurple);
     }
 }
+static void testRainbow() {
+    std::printf("[14] 彩虹宝石：五连生成、消除全场同色\n");
+    MatchEngine engine;
+
+    {   // 横向 5 连 -> 彩虹
+        Board b = patternBoard(8, 8);
+        for (int c = 0; c <= 4; ++c) b.set(Pos(3, c), kRed);
+        const auto groups = engine.findMatchGroups(b);
+        CHECK(groups.size() == 1);
+        CHECK(groups[0].shape == MatchGroup::kLine5);
+        engine.resolveCascade(b, 1, nullptr);
+        CHECK(countSpecial(b, kSpecialRainbow) == 1);   // 不是炸弹
+        CHECK(countSpecial(b, kSpecialBomb) == 0);
+    }
+
+    {   // 彩虹被消除 -> 场上同色全部清掉
+        Board b = Board(8, 8, kGemTypeCount, 1u);
+        b.set(Pos(4, 3), kRed);
+        b.set(Pos(4, 4), kRed);
+        b.set(Pos(4, 5), kRed);
+        b.setSpecial(Pos(4, 4), kSpecialRainbow);
+        b.set(Pos(0, 0), kRed);   // 散落在外面的同色
+        b.set(Pos(7, 7), kRed);
+        const int total = engine.resolveCascade(b, 1, nullptr);
+        // 3 格匹配 + 2 颗散落的红色，共 5 格
+        CHECK(total >= MatchEngine::scoreFor(5, 1));
+        CHECK(total > MatchEngine::scoreFor(3, 1));
+    }
+
+    {   // 彩虹只清同色，不清别的颜色
+        Board b = Board(8, 8, kGemTypeCount, 1u);
+        b.set(Pos(4, 3), kRed);
+        b.set(Pos(4, 4), kRed);
+        b.set(Pos(4, 5), kRed);
+        b.setSpecial(Pos(4, 4), kSpecialRainbow);
+        b.set(Pos(0, 0), kBlue);   // 蓝色不该被波及
+        const int total = engine.resolveCascade(b, 1, nullptr);
+        CHECK(total == MatchEngine::scoreFor(3, 1));   // 只有 3 格
+    }
+}
 int main() {
     testGenerateHasNoInitialMatch();
     testMatchDetection();
@@ -380,6 +420,7 @@ int main() {
     testReshuffle();
     testMatchGroups();
     testSpecialGems();
+    testRainbow();
 
     std::printf("\n%d/%d checks passed\n", g_total - g_failed, g_total);
     return g_failed == 0 ? 0 : 1;

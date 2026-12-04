@@ -35,7 +35,8 @@ enum Special : int {
     kSpecialNone = 0,
     kSpecialRowBlast = 1,  // 横火箭：消除整行
     kSpecialColBlast = 2,  // 竖火箭：消除整列
-    kSpecialBomb = 3       // 炸弹：消除 3×3
+    kSpecialBomb = 3,      // 炸弹：消除 3×3
+    kSpecialRainbow = 4    // 彩虹：消除场上所有同色宝石
 };
 
 // 一次下落：宝石从 from 掉到 to（同一列，to.row > from.row）。
