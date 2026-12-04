@@ -197,6 +197,85 @@ static void testJsonRoundTrip() {
     CHECK(!other.fromJson("{}"));
 }
 
+static void testReshuffle() {
+    std::printf("[11] 死局检测与重排\n");
+    MatchEngine engine;
+    for (unsigned seed = 0; seed < 20; ++seed) {
+        Board b = Board::generate(8, 8, kGemTypeCount, seed);
+        CHECK(b.hasLegalMove());          // 生成的棋盘一定有解
+        CHECK(b.reshuffle());             // 重排成功
+        CHECK(b.hasLegalMove());          // 重排后仍然有解
+        CHECK(engine.findMatches(b).empty());  // 重排后不会自带三连
+        CHECK(b.rows() == 8 && b.cols() == 8);
+    }
+}
+static void testMatchGroups() {
+    std::printf("[12] 形状识别：直线 / L / T / 十字\n");
+    MatchEngine engine;
+
+    // 空白棋盘上单独铺一个形状，避免互相干扰
+    const auto blank = []() { return Board(8, 8, kGemTypeCount, 1u); };
+
+    {   // 横向 4 连
+        Board b = blank();
+        for (int c = 1; c <= 4; ++c) b.set(Pos(3, c), kRed);
+        const auto groups = engine.findMatchGroups(b);
+        CHECK(groups.size() == 1);
+        CHECK(groups[0].shape == MatchGroup::kLine4);
+        CHECK(groups[0].horizontal);
+        CHECK(groups[0].cells.size() == 4);
+        CHECK(groups[0].anchor == Pos(3, 3));  // 直线组取中点
+    }
+
+    {   // 纵向 5 连
+        Board b = blank();
+        for (int r = 1; r <= 5; ++r) b.set(Pos(r, 5), kBlue);
+        const auto groups = engine.findMatchGroups(b);
+        CHECK(groups.size() == 1);
+        CHECK(groups[0].shape == MatchGroup::kLine5);
+        CHECK(!groups[0].horizontal);
+    }
+
+    {   // L 形：横 (3,2)-(3,4) 与竖 (1,4)-(3,4) 在端点相交
+        Board b = blank();
+        for (int c = 2; c <= 4; ++c) b.set(Pos(3, c), kYellow);
+        for (int r = 1; r <= 3; ++r) b.set(Pos(r, 4), kYellow);
+        const auto groups = engine.findMatchGroups(b);
+        CHECK(groups.size() == 1);
+        CHECK(groups[0].shape == MatchGroup::kL);
+        CHECK(groups[0].cells.size() == 5);
+        CHECK(groups[0].anchor == Pos(3, 4));
+    }
+
+    {   // T 形：横 (3,2)-(3,4)，竖从 (3,3) 向下
+        Board b = blank();
+        for (int c = 2; c <= 4; ++c) b.set(Pos(3, c), kGreen);
+        for (int r = 3; r <= 5; ++r) b.set(Pos(r, 3), kGreen);
+        const auto groups = engine.findMatchGroups(b);
+        CHECK(groups.size() == 1);
+        CHECK(groups[0].shape == MatchGroup::kT);
+        CHECK(groups[0].cells.size() == 5);
+        CHECK(groups[0].anchor == Pos(3, 3));
+    }
+
+    {   // 十字：横 (4,4)-(4,6) 与竖 (3,5)-(5,5)，交点在两者中部
+        Board b = blank();
+        for (int c = 4; c <= 6; ++c) b.set(Pos(4, c), kPurple);
+        for (int r = 3; r <= 5; ++r) b.set(Pos(r, 5), kPurple);
+        const auto groups = engine.findMatchGroups(b);
+        CHECK(groups.size() == 1);
+        CHECK(groups[0].shape == MatchGroup::kCross);
+        CHECK(groups[0].cells.size() == 5);  // 3 + 3 - 1
+        CHECK(groups[0].anchor == Pos(4, 5));
+    }
+
+    {   // 两条不相交的直线 → 两组
+        Board b = blank();
+        for (int c = 0; c <= 2; ++c) b.set(Pos(0, c), kRed);
+        for (int c = 5; c <= 7; ++c) b.set(Pos(7, c), kBlue);
+        CHECK(engine.findMatchGroups(b).size() == 2);
+    }
+}
 int main() {
     testGenerateHasNoInitialMatch();
     testMatchDetection();
@@ -208,6 +287,8 @@ int main() {
     testScore();
     testUndo();
     testJsonRoundTrip();
+    testReshuffle();
+    testMatchGroups();
 
     std::printf("\n%d/%d checks passed\n", g_total - g_failed, g_total);
     return g_failed == 0 ? 0 : 1;
