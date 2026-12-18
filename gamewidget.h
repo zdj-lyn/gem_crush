@@ -1,6 +1,7 @@
 #ifndef GAMEWIDGET_H
 #define GAMEWIDGET_H
 
+#include <QElapsedTimer>
 #include <QList>
 #include <QRectF>
 #include <QString>
@@ -124,6 +125,14 @@ private:
         int cells[N * N] = {};              // 压平后的格子下标 r * N + c
     };
 
+    // 特殊宝石触发的视觉提示（高亮范围 + 名称横幅，短暂显示后淡出）
+    struct SpecialHint {
+        int shape = ShapeLine3;
+        bool horizontal = true;
+        int row = 0;
+        int col = 0;
+    };
+
     // ---- 棋盘判定 ----
     static bool scan(const int board[N][N], int marks[N][N]);
     bool findMatches(int marks[N][N]) const;
@@ -137,7 +146,7 @@ private:
     static int  collectRuns(const int board[N][N], Run runs[], int maxRuns);
     int  analyzeGroups(MatchGroup groups[], int maxGroups) const;
     void expandByShape(const MatchGroup &group, int marks[N][N]) const;
-    bool prepareLayer(int marks[N][N]) const;
+    bool prepareLayer(int marks[N][N]);
 
     // ---- 动画状态机 ----
     void resolve();
@@ -184,6 +193,10 @@ private:
     int m_flash[N][N];
     int m_fromRow[N][N];
     int m_delay[N][N];
+
+    // 特殊宝石提示：触发时记录形状与落点，绘制时高亮并显示名称
+    QList<SpecialHint> m_hints;
+    QElapsedTimer m_hintClock;
 
     // ---- 两张同步的线性表 ----
     QStringList m_moveLog;             // ① 操作序列："[2,3]->[2,4]"

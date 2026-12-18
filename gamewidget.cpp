@@ -36,6 +36,7 @@
 #include "gamewidget.h"
 
 #include <QColor>
+#include <QFontMetrics>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QRandomGenerator>
@@ -154,6 +155,35 @@ void GameWidget::paintEvent(QPaintEvent *)
         }
     }
 
+    // 特殊宝石提示：受影响区域的高亮光晕（画在宝石下面，不挡图案）
+    if (!m_hints.isEmpty() && m_hintClock.isValid()) {
+        const double life = 900.0;
+        const double since = double(m_hintClock.elapsed());
+        if (since < life) {
+            const double fade = 1.0 - since / life;
+            for (const SpecialHint &h : m_hints) {
+                QRectF area;
+                if (h.shape == ShapeLine4 && h.horizontal) {
+                    area = QRectF(board.x(), board.y() + h.row * cell, board.width(), cell);
+                } else if (h.shape == ShapeLine4) {
+                    area = QRectF(board.x() + h.col * cell, board.y(), cell, board.height());
+                } else if (h.shape == ShapeLine5) {
+                    area = QRectF(board);
+                } else {
+                    const int r0 = std::max(0, h.row - 1);
+                    const int c0 = std::max(0, h.col - 1);
+                    const int r1 = std::min(N - 1, h.row + 1);
+                    const int c1 = std::min(N - 1, h.col + 1);
+                    area = QRectF(board.x() + c0 * cell, board.y() + r0 * cell,
+                                  (c1 - c0 + 1) * cell, (r1 - r0 + 1) * cell);
+                }
+                p.setPen(QPen(QColor(255, 226, 130, int(190 * fade)), 2));
+                p.setBrush(QColor(255, 226, 130, int(55 * fade)));
+                p.drawRoundedRect(area.adjusted(3, 3, -3, -3), 12, 12);
+            }
+        }
+    }
+
     const double flashT = flashProgress();
     for (int r = 0; r < N; ++r) {
         for (int c = 0; c < N; ++c) {
@@ -184,6 +214,54 @@ void GameWidget::paintEvent(QPaintEvent *)
                 p.setPen(Qt::NoPen);
                 p.setBrush(QColor(255, 255, 255, int(210 * flashT)));
                 p.drawRoundedRect(gem, 10, 10);
+            }
+        }
+    }
+
+    // 特殊宝石名称横幅：居中显示一小会儿后淡出
+    if (!m_hints.isEmpty() && m_hintClock.isValid()) {
+        const double life = 950.0;
+        const double since = double(m_hintClock.elapsed());
+        if (since < life) {
+            const double alpha = std::min(1.0, (life - since) / 300.0);
+            QString text;
+            for (const SpecialHint &h : m_hints) {
+                QString one;
+                switch (h.shape) {
+                case ShapeLine4:
+                    one = h.horizontal ? QStringLiteral("整行爆破！") : QStringLiteral("整列爆破！");
+                    break;
+                case ShapeLine5:
+                    one = QStringLiteral("同色全消！");
+                    break;
+                case ShapeL:
+                case ShapeT:
+                case ShapeCross:
+                    one = QStringLiteral("炸弹 3×3！");
+                    break;
+                default:
+                    break;
+                }
+                if (!one.isEmpty()) {
+                    if (!text.isEmpty()) text += QStringLiteral("  ");
+                    text += one;
+                }
+            }
+            if (!text.isEmpty()) {
+                QFont f = p.font();
+                f.setBold(true);
+                f.setPixelSize(std::max(16, cell * 2 / 5));
+                p.setFont(f);
+                const QFontMetrics fm(f);
+                const QSize ts = fm.size(Qt::TextSingleLine, text);
+                const QRectF pill(board.center().x() - ts.width() / 2.0 - 16,
+                                  board.center().y() - ts.height() / 2.0 - 10,
+                                  ts.width() + 32, ts.height() + 20);
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor(10, 12, 16, int(170 * alpha)));
+                p.drawRoundedRect(pill, pill.height() / 2, pill.height() / 2);
+                p.setPen(QColor(255, 226, 130, int(255 * alpha)));
+                p.drawText(pill, Qt::AlignCenter, text);
             }
         }
     }
@@ -363,6 +441,7 @@ bool GameWidget::hasPossibleMove() const
 //         guard 是计数器，最多重铺 50 次，防止极端情况下死循环。
 void GameWidget::newBoard()
 {
+    m_hints.clear();
     int guard = 0;
     do {
         for (int r = 0; r < N; ++r) {
@@ -667,16 +746,29 @@ void GameWidget::expandByShape(const MatchGroup &group, int marks[N][N]) const
 }
 
 // 找本层的匹配，并按形状扩展 marks（返回 false 表示这层没得消）
-bool GameWidget::prepareLayer(int marks[N][N]) const
+bool GameWidget::prepareLayer(int marks[N][N])
 {
-    if (!findMatches(marks))
+    if (!findMatches(marks)) {
+        m_hints.clear();
         return false;
+    }
 
     MatchGroup groups[8];
     const int count = analyzeGroups(groups, 8);
-    for (int i = 0; i < count; ++i)
+    m_hints.clear();
+    for (int i = 0; i < count; ++i) {
         expandByShape(groups[i], marks);
-
+        if (groups[i].shape != ShapeLine3) {
+            SpecialHint h;
+            h.shape = groups[i].shape;
+            h.horizontal = groups[i].horizontal;
+            h.row = groups[i].anchorRow;
+            h.col = groups[i].anchorCol;
+            m_hints.append(h);
+        }
+    }
+    if (!m_hints.isEmpty())
+        m_hintClock.restart();     // 从这一刻开始计时，绘制时按剩余时间淡出
     return true;
 }
 
@@ -1079,6 +1171,7 @@ void GameWidget::restart()
     m_moveLog.clear();                               // 两张线性表一起清空（保持同步）
     m_scoreLog.clear();
     m_pendingR1 = m_pendingC1 = m_pendingR2 = m_pendingC2 = -1;
+    m_hints.clear();
     newBoard();
     emit scoreChanged(m_score);                      // 让分支标签显示成 0
     update();
@@ -1116,6 +1209,7 @@ void GameWidget::undo()
     m_score = s.score;                                // 还原分数
     m_selRow = m_selCol = -1;
     m_badR1 = m_badC1 = m_badR2 = m_badC2 = -1;
+    m_hints.clear();
 
     // 撤销一步：两张线性表也要同步退掉最后一条，否则日志和棋盘状态对不上
     if (!m_moveLog.isEmpty())
