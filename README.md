@@ -1,97 +1,59 @@
-# 宝石消消乐 · 数据结构综合实训项目骨架
+# 宝石消消乐（C++ / Qt）
 
-北京交通大学 计算机学院 · 专题 06 · **C++ / Qt 版本**。
+数据结构综合实训 专题 06。当前主版本采用 **B 的完整实现**：6×6 棋盘、带动画、特殊宝石、模式切换与排行榜。
 
-四个模块按设计文档的接口契约拆开，**克隆下来就能编译、能点、能消**，之后四个人各领一块往里填。
+## 构建与运行
 
-## 快速开始
+环境：Qt 6.5 及以上（开发用 Qt 6.12.1 + MinGW 15.1.0）
 
-### 方式一：Qt Creator（推荐）
-
-1. Qt Creator → 文件 → 打开文件或项目 → 选 CMakeLists.txt（或 gem_crush.pro）
-2. 选一个 Desktop Qt 5.15 / Qt 6.x 的 Kit（MinGW 或 MSVC 都行）
-3. Ctrl+R 运行
-
-### 方式二：命令行 CMake
-
-~~~bash
-cmake -S . -B build -DCMAKE_PREFIX_PATH=C:/Qt/6.5.0/mingw_64
-cmake --build build --config Release
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
 ./build/gem_crush.exe
-~~~
+```
 
-### 只跑核心层测试（不需要 Qt）
+或在 Qt Creator 里直接打开根目录的 CMakeLists.txt，选择 Qt 6.12 MinGW 套件后运行。
 
-~~~bash
-g++ -std=c++17 -O2 -Wall -Wextra -I src tests/test_core.cpp src/core/board.cpp src/core/matchengine.cpp -o build/test_core
-./build/test_core
-~~~
+若要把程序拷到别的机器/U 盘运行，先执行一次部署：
 
-预期输出：236/236 checks passed（已在本机 MinGW 实测通过）。
+```bash
+<Qt安装目录>/bin/windeployqt.exe build/gem_crush.exe
+```
+
+## 功能
+
+- 6×6 棋盘，5 种宝石；交换相邻宝石，三连消除、下落补充、连锁（级联）
+- 特殊宝石：横/竖 4 连消整行/整列；5 连消全场同色；L / T / 十字炸 3×3
+- 逐帧动画：消除闪烁 → 下落 → 顶部补入 → 结算
+- 撤销（快照栈）
+- 模式切换：目标分模式（300 分通关）/ 无尽模式
+- 排行榜：用户名 → 分数，保存在 exe 同目录 `records.ini`，可查看历史记录
+- 死局检测：无可交换时提示/重排
 
 ## 目录结构
 
-~~~
-gem_crush/
-  CMakeLists.txt        # 主构建（Qt6 优先，自动回退 Qt5）
-  gem_crush.pro         # 备用构建（qmake）
-  src/
-    core/               # 【不依赖 Qt】纯 C++ 数据层 + 算法层
-      types.h           # Pos / 宝石编码 / 邻接判定
-      board.h/.cpp      # BoardModel：二维数组、交换、掉落、补充、撤销栈、存档
-      matchengine.h/.cpp# MatchEngine：扫描、去重、队列级联、计分
-    game/
-      gamecontroller.h/.cpp  # GameController：回合状态机 + Qt 信号
-    ui/
-      gameview.h/.cpp        # GameView：QPainter 绘制 + 鼠标事件
-    main.cpp            # 组装：视图 + 控制器 + 按钮
-  tests/test_core.cpp   # 10 组单测，覆盖 4 个最低测试用例
-  docs/                 # 设计文档、缺陷表、周报、ADR
-~~~
+```
+CMakeLists.txt        构建配置（Qt 6）
+main.cpp              程序入口
+mainwidget.h/.cpp/.ui 外壳：分数、模式下拉框、记录与历史记录
+gamewidget.h/.cpp     棋盘控件：数据、算法、绘制、动画、输入全部在这里
+docs/                 设计文档、缺陷表、ADR
+legacy/modular/       之前 A 负责的四模块实现（BoardModel/MatchEngine/Controller/View，418 条断言）—— 仅存档，不参与构建
+incoming/board_b/     组员 B 更早一版（6×6 初版），存档用
+```
 
-## 已经能跑的功能（v0.1 骨架）
+## 主要数据结构（答辩要点）
 
-- 8×8 随机棋盘，**初始无三连 + 保证至少一步可解**
-- 点击选中、相邻交换；非法交换回弹并提示
-- 三连消除 → 下落 → 补充 → 再扫描，**队列驱动级联，上限 5 层**
-- 计分：单格 10 分 × 连击倍数（第 n 层 ×n，封顶 ×5）
-- 撤销一步、存档/读档（JSON）、新游戏、胜负判定（目标 1500 分 / 30 步）
+| 数据结构 | 用在哪 |
+|---|---|
+| 二维数组 `int[N][N]` | 棋盘状态；`marks[N][N]` 记录本轮待消除格 |
+| 队列 `std::queue` | 待消除集合同步扩散；BFS 求线段连通分量（`analyzeGroups`） |
+| 图 / BFS | 把横竖线段当作节点、共享格子连边，BFS 合并成匹配组 |
+| 栈 | 撤销：`pushSnapshot` 保存棋盘/分数等快照 |
+| 线性表 | `m_moveLog`、`m_scoreLog` 两张同步表，记录操作与得分 |
+| 哈希表 `QHash` | 排行榜：用户名 → 最高分 |
 
-## 接口契约对照（与分工文档一致）
+## 与旧版的关系
 
-| 契约 | C++ 实现 | 位置 |
-|---|---|---|
-| newBoard(rows, cols, types) | Board::generate(...) | board.cpp |
-| canSwap(a,b) / swap(a,b) | Board::areAdjacent + 控制器 trySwap | board.cpp / gamecontroller.cpp |
-| findMatches(board) | MatchEngine::findMatches | matchengine.cpp |
-| collapseAndRefill(board) | Board::collapse + Board::refillEmpty | board.cpp |
-| resolveCascade(board, onStep) | MatchEngine::resolveCascade（回调 CascadeEvent） | matchengine.cpp |
-| render(boardView, sel) | GameView::setGrid / setSelection | gameview.cpp |
-| onCellClick(pos) | GameView::cellClicked → GameController::onCellClicked | gameview.cpp |
-| save() / load(path) | GameController::saveGame / loadGame | gamecontroller.cpp |
-
-约定：坐标 (row, col) 从 0 开始；宝石编码 0=R 1=G 2=Y 3=B 4=P，-1 表示空格。
-
-## 第 1 周怎么用这份骨架
-
-| 时间 | 谁 | 直接用哪块 | 做完的标准 |
-|---|---|---|---|
-| 周一 | D | git init 推仓库，全组 clone 各跑一次 | 四个人都能看到窗口 |
-| 周二 | A/B/C/D | 各自读自己的文件，把 TODO 换成计划 | 每人能说出自己模块缺什么 |
-| 周三 | C | gameview.cpp：色块换贴图、加圆角阴影 | 界面看得出是宝石 |
-| 周四 | B | board.cpp：接上无解检测与重排 | 连续新开 20 局都能走 |
-| 周五 | D | 打 tag v0.1，录屏，发周报 | 演示 3 分钟不崩 |
-
-## 已知限制（写进中期计划，别当 bug）
-
-1. **动画是同步的**：resolveCascade 一口气算完，界面只在最后刷新一次。真正的逐帧动画要把级联改成 QTimer 驱动的事件序列——这是 C 在中期版本的首要任务。
-2. **没有特殊宝石**（L/T 形、炸弹）：findMatches 已按坐标去重，加形状识别只需扩展它。
-3. **存档只存棋盘和分数**，不存撤销历史。
-4. 目标分/步数写死在 GameController::newGame，中期应移到配置文件。
-
-## 四个人的 TODO 入口
-
-- **A**：src/core/matchengine.cpp — 形状识别、kFall 阶段的移动明细、连击倍数调参
-- **B**：src/core/board.cpp — 无解检测（hasAnyLegalMove 已写好，接上重排即可）、存档格式扩展
-- **C**：src/ui/gameview.cpp — 贴图、动画、连击飘字、音效、窗口缩放
-- **D**：src/game/gamecontroller.cpp + docs/ — 关卡配置、测试用例、文档与答辩材料
+`legacy/modular/` 是我们此前按四个模块拆分的实现（模块化、418 条单元测试），已被 B 版取代；
+它的接口设计与测试仍在，如需对照结构或移植某段算法可以查看。
