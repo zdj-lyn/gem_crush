@@ -39,6 +39,29 @@ MainWidget::MainWidget(QWidget *parent)
 {
     ui->setupUi(this);
 
+    // 深色主题：与棋盘底色 (#181B22) 保持一致，圆角按钮 + 悬停反馈
+    setStyleSheet(QStringLiteral(R"(
+        MainWidget { background: #181B22; }
+        QLabel { color: #E8EAF0; }
+        QLabel#titleLabel { font-size: 22px; font-weight: 700; letter-spacing: 3px; color: #F4F6FA; }
+        QLabel#scoreLabel { font-size: 18px; font-weight: 600; color: #FFD166; }
+        QComboBox, QPushButton {
+            background: #262B36;
+            border: 1px solid #3A4150;
+            border-radius: 10px;
+            padding: 8px 16px;
+            color: #E8EAF0;
+        }
+        QComboBox:hover, QPushButton:hover { background: #2F3644; border-color: #4C566A; }
+        QComboBox:pressed, QPushButton:pressed { background: #1F2530; }
+        QComboBox::drop-down { border: none; width: 24px; }
+        QComboBox QAbstractItemView {
+            background: #262B36; color: #E8EAF0;
+            selection-background-color: #3D7BD6;
+        }
+        QMessageBox { background: #1D222B; }
+    )"));
+
     // 棋盘 → 外壳：分数变了就刷新标签，同时记住当前分数（「记录」要用）
     connect(ui->boardView, &GameWidget::scoreChanged, this, [this](int score) {
         m_score = score;

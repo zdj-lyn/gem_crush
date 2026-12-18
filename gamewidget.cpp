@@ -122,20 +122,35 @@ void GameWidget::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
-    p.fillRect(rect(), kBoardBg);
+
+    // 背景：中心略亮、四周渐暗，比单一纯色更有层次
+    QRadialGradient bgGrad(rect().center(), qMax(width(), height()) * 0.78);
+    bgGrad.setColorAt(0.0, QColor(0x22, 0x27, 0x33));
+    bgGrad.setColorAt(1.0, kBoardBg);
+    p.fillRect(rect(), bgGrad);
 
     const QRect board = boardRect();
     const int cell = board.width() / N;
     if (cell <= 0)
         return;
 
-    p.setPen(Qt::NoPen);
-    p.setBrush(kSlotBg);
+    // 棋盘面板：圆角底板 + 细描边，让棋盘从背景里“浮”出来
+    const QRectF panel = QRectF(board).adjusted(-8, -8, 8, 8);
+    p.setPen(QPen(QColor(255, 255, 255, 22), 1));
+    p.setBrush(QColor(0x1F, 0x23, 0x2D));
+    p.drawRoundedRect(panel, 18, 18);
+
+    // 格子凹槽：上暗下亮的渐变，像内凹的棋盘格
     for (int r = 0; r < N; ++r) {
         for (int c = 0; c < N; ++c) {
             const QRectF slot(board.x() + c * cell + 3, board.y() + r * cell + 3,
                               cell - 6, cell - 6);
-            p.drawRoundedRect(slot, 8, 8);
+            QLinearGradient slotGrad(slot.topLeft(), slot.bottomLeft());
+            slotGrad.setColorAt(0.0, kSlotBg.darker(125));
+            slotGrad.setColorAt(1.0, kSlotBg.lighter(108));
+            p.setPen(Qt::NoPen);
+            p.setBrush(slotGrad);
+            p.drawRoundedRect(slot, 10, 10);
         }
     }
 
@@ -189,15 +204,42 @@ void GameWidget::paintEvent(QPaintEvent *)
 void GameWidget::drawGem(QPainter &p, const QRectF &rect, int kind, bool selected) const
 {
     const QColor color = kGemColors[kind % 6];
+    const QRectF body = rect.adjusted(1.5, 1.5, -1.5, -1.5);
+    const qreal radius = body.width() * 0.26;   // 圆角随格子大小缩放，缩窗口也不违和
 
-    p.setPen(QPen(color.darker(150), 2));
-    p.setBrush(color);
-    p.drawRoundedRect(rect, 10, 10);
+    // ① 投影：向右下偏移一点的半透明黑，营造立体感
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0, 0, 0, 80));
+    p.drawRoundedRect(body.translated(0, 3), radius, radius);
 
+    // ② 宝石主体：左上亮、右下暗的线性渐变
+    QLinearGradient bodyGrad(body.topLeft(), body.bottomRight());
+    bodyGrad.setColorAt(0.0, color.lighter(135));
+    bodyGrad.setColorAt(0.55, color);
+    bodyGrad.setColorAt(1.0, color.darker(145));
+    p.setBrush(bodyGrad);
+    p.setPen(QPen(color.darker(175), 2));
+    p.drawRoundedRect(body, radius, radius);
+
+    // ③ 顶部高光：一条白色渐隐的“反光”
+    const QRectF highlight(body.left() + body.width() * 0.16,
+                           body.top() + body.height() * 0.10,
+                           body.width() * 0.68,
+                           body.height() * 0.36);
+    QLinearGradient hlGrad(highlight.topLeft(), highlight.bottomLeft());
+    hlGrad.setColorAt(0.0, QColor(255, 255, 255, 150));
+    hlGrad.setColorAt(1.0, QColor(255, 255, 255, 0));
+    p.setPen(Qt::NoPen);
+    p.setBrush(hlGrad);
+    p.drawRoundedRect(highlight, highlight.height() * 0.5, highlight.height() * 0.5);
+
+    // ④ 选中：白色描边 + 外圈柔光
     if (selected) {
         p.setBrush(Qt::NoBrush);
-        p.setPen(QPen(Qt::white, 3));
-        p.drawRoundedRect(rect.adjusted(-1, -1, 1, 1), 10, 10);
+        p.setPen(QPen(QColor(255, 255, 255, 235), 3));
+        p.drawRoundedRect(body.adjusted(1, 1, -1, -1), radius, radius);
+        p.setPen(QPen(QColor(255, 255, 255, 80), 6));
+        p.drawRoundedRect(body.adjusted(-2, -2, 2, 2), radius, radius);
     }
 }
 
