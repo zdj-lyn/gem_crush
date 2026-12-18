@@ -63,6 +63,20 @@ const QColor kGemColors[6] = {
 const QColor kBoardBg(0x18, 0x1B, 0x22);   // 棋盘四周的底色（近黑）
 const QColor kSlotBg(0x26, 0x2B, 0x36);    // 每个格子的凹槽底色（深灰）
 
+// ---- 缓动函数：输入 0..1，输出 0..1，让动画“先快后慢”而不是匀速 ----
+// 先快后慢（下落、补入用）：开头冲出去，落地前越来越慢
+double easeOutCubic(double t) {
+    const double u = 1.0 - t;
+    return 1.0 - u * u * u;
+}
+// 落地时轻微回弹（补入的新宝石用）：略微冲过终点再弹回来
+double easeOutBack(double t) {
+    const double c1 = 1.70158;
+    const double c3 = c1 + 1.0;
+    const double u = t - 1.0;
+    return 1.0 + c3 * u * u * u + c1 * u * u;
+}
+
 } // namespace
 
 // -----------------------------------------------------------------------------
@@ -200,7 +214,16 @@ void GameWidget::paintEvent(QPaintEvent *)
             const bool flashing = (m_animState == AnimFlash && m_flash[r][c]);
 
             if (flashing) {
-                const double s = 1.0 - 0.35 * flashT;
+                // 缓动：先“鼓”一下再收缩消失（0~0.35 放大到 1.2，0.35~1 缩到 0）
+                double s;
+                if (flashT < 0.35) {
+                    const double u = flashT / 0.35;
+                    s = 1.0 + 0.20 * (1.0 - (1.0 - u) * (1.0 - u));   // 先快后慢地放大
+                } else {
+                    const double u = (flashT - 0.35) / 0.65;
+                    s = 1.2 * (1.0 - u * u);                           // 加速缩小到 0
+                }
+                s = std::max(0.05, s);
                 const QPointF ctr = gem.center();
                 gem = QRectF(ctr.x() - gem.width() * s / 2, ctr.y() - gem.height() * s / 2,
                              gem.width() * s, gem.height() * s);
@@ -776,8 +799,8 @@ bool GameWidget::prepareLayer(int marks[N][N])
 //                        动画状态机（连锁的三个阶段）
 //
 //   resolve()            找到匹配 → 进入「闪烁」
-//   AnimFlash  (150ms)   要消的宝石缩小泛白；结束后真正清空、算分
-//   AnimFall   (240ms+)  宝石一颗一颗往下掉（同列相邻的每颗隔 45ms 起跑）
+//   AnimFlash  (150ms)   要消的宝石先放大再缩小泛白；结束后真正清空、算分
+//   AnimFall   (240ms+)  宝石一颗一颗往下掉（先快后慢，同列相邻的每颗隔 45ms 起跑）
 //   AnimDropIn (220ms+)  顶部新宝石从棋盘上方一颗一颗落入
 //   然后回到「闪烁」看有没有新匹配；没有就 finishCascade()
 //
@@ -1006,7 +1029,8 @@ double GameWidget::animOffsetRows(int row, int col) const
         return from - row;                // 还没起跑，停在起点
 
     const double t = std::min(1.0, double(passed) / dur);
-    const double eased = t * t;           // 加速下落（越来越快）
+    // 下落：先快后慢（easeOutCubic）；顶部补入：落地时轻微回弹（easeOutBack）
+    const double eased = (m_animState == AnimFall) ? easeOutCubic(t) : easeOutBack(t);
     return (from - row) * (1.0 - eased);  // 收敛到 0
 }
 
